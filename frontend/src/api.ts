@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSync } from './sync'
 import type { Method } from './lib'
 
-export type User = { id: string; email: string; name: string; defaultShopId: string | null }
+export type User = { id: string; phone: string; name: string; defaultShopId: string | null }
 export type Shop = { id: string; name: string; address: string; timezone: string; role: 'owner' | 'member'; isDefault: boolean }
 export type Category = { id: string; name: string; isDefault: boolean; active: boolean; dueAmount: string | null; dueDay: number | null; dueIgnored: string | null }
 export type StaffMember = { id: string; name: string; active: boolean; dueAmount: string | null; dueDay: number | null; dueIgnored: string | null }

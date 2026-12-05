@@ -1,6 +1,6 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
-import { api, ApiError, type Shop, type User } from '../api'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import type { ConfirmationResult, RecaptchaVerifier } from 'firebase/auth'
+import { api, ApiError, type User } from '../api'
 import { useSession } from '../session'
 
 function AuthCard({ eyebrow, title, sub, children }: { eyebrow: string; title: string; sub: string; children: ReactNode }) {
@@ -36,115 +36,84 @@ function useSubmit(fn: () => Promise<void>) {
   return { busy, error, onSubmit }
 }
 
+const firebaseMessages: Record<string, string> = {
+  'auth/invalid-verification-code': 'That code is wrong. Check the SMS and try again.',
+  'auth/code-expired': 'That code has expired. Request a new one.',
+  'auth/too-many-requests': 'Too many attempts. Please try again later.',
+  'auth/invalid-phone-number': 'Enter a valid 10-digit mobile number.',
+  'auth/network-request-failed': 'You’re offline. Connect and try again.',
+}
+const firebaseError = (e: unknown) =>
+  new ApiError(400, 'firebase', firebaseMessages[(e as { code?: string }).code ?? ''] ?? 'Couldn’t send or check the code. Please try again.')
+
+/** Phone + SMS code. Firebase sends and checks the code; our API checks the number is allowed and starts the session. */
 export function Login() {
   const { signIn } = useSession()
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const { busy, error, onSubmit } = useSubmit(async () => {
-    const { user } = await api<{ user: User }>('/auth/login', 'POST', { email, password })
+  const [phone, setPhone] = useState('')
+  const [code, setCode] = useState('')
+  const [confirm, setConfirm] = useState<ConfirmationResult | null>(null)
+  const verifier = useRef<RecaptchaVerifier | null>(null)
+  const e164 = '+91' + phone
+
+  const send = useSubmit(async () => {
+    await api('/auth/phone/check', 'POST', { phone: e164 })
+    const fb = await import('../firebase')
+    verifier.current ??= new fb.RecaptchaVerifier(fb.auth, 'recaptcha', { size: 'invisible' })
+    try {
+      setConfirm(await fb.signInWithPhoneNumber(fb.auth, e164, verifier.current))
+      setCode('')
+    } catch (e) {
+      verifier.current.clear()
+      verifier.current = null
+      throw firebaseError(e)
+    }
+  })
+
+  const verify = useSubmit(async () => {
+    const fb = await import('../firebase')
+    const cred = await confirm!.confirm(code).catch((e) => { throw firebaseError(e) })
+    const { user } = await api<{ user: User }>('/auth/firebase', 'POST', { idToken: await cred.user.getIdToken() })
+    await fb.signOut(fb.auth) // our session cookie is the only session
     await signIn(user)
   })
-  return (
-    <AuthCard eyebrow="Frozen Shake" title="Welcome back" sub="Sign in to your daily cash book.">
-      <form onSubmit={onSubmit}>
-        <label className="field"><span>Email</span><input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
-        <label className="field"><span>Password</span><input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
-        {error && <p className="formError">{error}</p>}
-        <button className="btn block big" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-      </form>
-      <p className="alt"><Link to="/forgot-password">Forgot password?</Link></p>
-      <p className="alt">New here? <Link to="/register">Create an account</Link></p>
-    </AuthCard>
-  )
-}
 
-export function Register() {
-  const { signIn } = useSession()
-  const [f, setF] = useState({ name: '', email: '', password: '', shopName: 'Frozen Shake' })
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
-  const { busy, error, onSubmit } = useSubmit(async () => {
-    const { user } = await api<{ user: User }>('/auth/register', 'POST', f)
-    await signIn(user)
-  })
   return (
-    <AuthCard eyebrow="Frozen Shake" title="Create your account" sub="Track revenue, expenses and partner handovers for each shop.">
-      <form onSubmit={onSubmit}>
-        <label className="field"><span>Your name</span><input autoComplete="name" value={f.name} onChange={set('name')} maxLength={100} /></label>
-        <label className="field"><span>Email</span><input type="email" autoComplete="email" value={f.email} onChange={set('email')} required /></label>
-        <label className="field"><span>Password</span><input type="password" autoComplete="new-password" minLength={8} maxLength={72} value={f.password} onChange={set('password')} required /><p className="hint">At least 8 characters.</p></label>
-        <label className="field"><span>First shop name</span><input value={f.shopName} onChange={set('shopName')} required maxLength={60} /></label>
-        {error && <p className="formError">{error}</p>}
-        <button className="btn block big" disabled={busy}>{busy ? 'Creating…' : 'Create account'}</button>
-      </form>
-      <p className="alt">Already have an account? <Link to="/login">Sign in</Link></p>
-    </AuthCard>
-  )
-}
-
-export function ForgotPassword() {
-  const [email, setEmail] = useState('')
-  const [sent, setSent] = useState(false)
-  const { busy, error, onSubmit } = useSubmit(async () => {
-    await api('/auth/forgot-password', 'POST', { email })
-    setSent(true)
-  })
-  return (
-    <AuthCard eyebrow="Account" title="Reset password" sub="We’ll email you a link to choose a new password.">
-      {sent ? (
-        <p className="ok">If an account exists for {email}, a reset link is on its way. It expires in 1 hour.</p>
+    <AuthCard eyebrow="Frozen Shake" title="Welcome back" sub={confirm ? `Enter the 6-digit code sent to ${e164}.` : 'Sign in with your mobile number.'}>
+      {!confirm ? (
+        <form onSubmit={send.onSubmit}>
+          <label className="field">
+            <span>Mobile number</span>
+            <div className="phoneInput">
+              <span>+91</span>
+              <input type="tel" inputMode="numeric" autoComplete="tel-national" pattern="[6-9][0-9]{9}" maxLength={10} placeholder="98765 43210"
+                title="10-digit Indian mobile number" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))} required />
+            </div>
+          </label>
+          {send.error && <p className="formError">{send.error}</p>}
+          <button className="btn block big" disabled={send.busy}>{send.busy ? 'Sending code…' : 'Send code'}</button>
+        </form>
       ) : (
-        <form onSubmit={onSubmit}>
-          <label className="field"><span>Email</span><input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
-          {error && <p className="formError">{error}</p>}
-          <button className="btn block big" disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</button>
+        <form onSubmit={verify.onSubmit}>
+          <label className="field">
+            <span>Code</span>
+            <input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} title="6-digit code"
+              value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} required autoFocus />
+          </label>
+          {verify.error && <p className="formError">{verify.error}</p>}
+          <button className="btn block big" disabled={verify.busy}>{verify.busy ? 'Checking…' : 'Verify and sign in'}</button>
+          <p className="alt"><button type="button" className="link" onClick={() => setConfirm(null)}>Change number or resend code</button></p>
         </form>
       )}
-      <p className="alt"><Link to="/login">Back to sign in</Link></p>
+      <div id="recaptcha" />
     </AuthCard>
   )
 }
 
-export function ResetPassword() {
-  const { signIn } = useSession()
-  const navigate = useNavigate()
-  const [params] = useSearchParams()
-  const [password, setPassword] = useState('')
-  const [confirm, setConfirm] = useState('')
-  const { busy, error, onSubmit } = useSubmit(async () => {
-    if (password !== confirm) throw new ApiError(422, 'validation', 'Passwords don’t match')
-    const { user } = await api<{ user: User }>('/auth/reset-password', 'POST', { token: params.get('token') ?? '', password })
-    await signIn(user)
-    navigate('/', { replace: true })
-  })
+/** Shown to a signed-in user who isn't a member of any shop yet. */
+export function NoShop() {
+  const { logout } = useSession()
   return (
-    <AuthCard eyebrow="Account" title="Choose a new password" sub="You’ll be signed out on your other devices.">
-      <form onSubmit={onSubmit}>
-        <label className="field"><span>New password</span><input type="password" autoComplete="new-password" minLength={8} maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
-        <label className="field"><span>Repeat password</span><input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required /></label>
-        {error && <p className="formError">{error}</p>}
-        <button className="btn block big" disabled={busy}>{busy ? 'Saving…' : 'Save password'}</button>
-      </form>
-      <p className="alt"><Link to="/login">Back to sign in</Link></p>
-    </AuthCard>
-  )
-}
-
-/** Shown to a signed-in user who has no shops yet. */
-export function CreateFirstShop() {
-  const { reloadShops, selectShop, logout } = useSession()
-  const [name, setName] = useState('Frozen Shake')
-  const { busy, error, onSubmit } = useSubmit(async () => {
-    const { shop } = await api<{ shop: Shop }>('/shops', 'POST', { name })
-    await reloadShops()
-    selectShop(shop.id)
-  })
-  return (
-    <AuthCard eyebrow="Get started" title="Create your shop" sub="Each shop keeps its own revenue, expenses, partners and categories.">
-      <form onSubmit={onSubmit}>
-        <label className="field"><span>Shop name</span><input value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} /></label>
-        {error && <p className="formError">{error}</p>}
-        <button className="btn block big" disabled={busy}>{busy ? 'Creating…' : 'Create shop'}</button>
-      </form>
+    <AuthCard eyebrow="Almost there" title="No shop assigned yet" sub="Ask the admin to add you to a shop, then sign in again.">
       <p className="alt"><button className="link" onClick={logout}>Sign out</button></p>
     </AuthCard>
   )

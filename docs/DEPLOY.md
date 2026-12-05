@@ -60,16 +60,13 @@ Git will ask you to log in. Easiest options are
    proposes one free web service called `frozen-shake`.
 3. Fill in the values it asks for:
    - **`DATABASE_URL`:** the Neon string from step 2.
-   - **`APP_URL`:** `https://frozen-shake.onrender.com`. If that name is taken,
-     Render adds a suffix; you'll fix it in step 4.
-   - **SMTP fields:** leave them empty for now (see step 6).
 4. Click **Apply**. The first build takes about 5–10 minutes.
    - In **Logs** you should see `applied migration` and then `api listening`.
-   - Check the service's real URL at the top of its page. If it differs from
-     `APP_URL`, change `APP_URL` under **Environment**. Render redeploys
-     automatically.
-5. Open the URL and create your account. The first shop comes with your default
-   categories and partners.
+   - Note the service's URL at the top of its page, e.g.
+     `https://frozen-shake.onrender.com`.
+5. Set up phone sign-in (step 6), add yourself and your shop in Neon's SQL
+   editor (see "Users and shops" in the README), then open the URL and sign in
+   with your phone number.
 
 To install the app on a phone:
 - **Android (Chrome):** menu → *Install app*.
@@ -115,19 +112,17 @@ On the free plan the app sleeps after 15 minutes without visitors.
 - **Does it affect the database?** No. The health check doesn't touch the
   database, so Neon still sleeps and saves its compute-hours.
 
-## 6. Optional: password-reset emails
+## 6. Phone sign-in (Firebase)
 
-Render's free plan blocks the usual email ports (25, 465, 587). Your options:
+Sign-in codes are sent by Firebase phone auth, project `frozen-shake`. In the
+[Firebase console](https://console.firebase.google.com):
 
-- **Do nothing.** When someone uses "Forgot password", the reset link is written
-  to the logs. Open Render → **Logs**, search for `reset link`, and send the
-  link to them yourself. For a handful of partners this is usually enough.
-- **Use [Brevo](https://www.brevo.com)'s free SMTP relay** (no card), which also
-  accepts port **2525**. In Render → **Environment**, set:
-  - `SMTP_HOST=smtp-relay.brevo.com`
-  - `SMTP_PORT=2525`
-  - `SMTP_USER` and `SMTP_PASS`: your Brevo SMTP login and SMTP key
-  - `SMTP_FROM=Frozen Shake <your-verified-sender@example.com>`
+1. **Upgrade** to the Blaze (pay-as-you-go) plan. SMS needs it. Then add a
+   budget alert in Google Cloud → Billing → Budgets & alerts.
+2. **Authentication → Sign-in method → Phone:** enable it.
+3. **Authentication → Settings → SMS region policy:** allow India only.
+4. **Authentication → Settings → Authorized domains:** add your Render domain,
+   e.g. `frozen-shake.onrender.com`.
 
 ## Updating the app
 
@@ -140,7 +135,9 @@ next time they're opened.
 | Problem | Fix |
 |---|---|
 | Logs show `failed to connect` or `channel binding` | Use the direct Neon string (no `-pooler`) ending in `?sslmode=require`. |
-| Can't stay signed in | `APP_URL` must be the `https://` Render URL, and `COOKIE_SECURE` must be `true` (render.yaml sets it). |
+| Can't stay signed in | `COOKIE_SECURE` must be `true` (render.yaml sets it) and you must open the `https://` URL. |
+| "This number isn't registered" | Add the number in the database (README → Users and shops), in the form `+91XXXXXXXXXX`. |
+| No SMS / reCAPTCHA error | Check step 6: Blaze plan, Phone enabled, India allowed, domain authorized. |
 | "Service suspended" | The free hours for the month ran out, usually because there are several free services. Delete the extras. |
 | Neon says compute limit reached | Very unlikely at this scale. It resets monthly. Make sure nothing pings an endpoint that hits the database. |
 

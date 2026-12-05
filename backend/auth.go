@@ -2,31 +2,33 @@ package main
 
 import (
 	"context"
+	"crypto"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
-	"net/mail"
-	"net/smtp"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"golang.org/x/crypto/bcrypt"
 )
 
 const (
 	sessionCookie = "fs_session"
 	sessionTTL    = 30 * 24 * time.Hour
-	resetTTL      = time.Hour
 )
 
 type user struct {
 	ID            string  `json:"id"`
-	Email         string  `json:"email"`
+	Phone         string  `json:"phone"`
 	Name          string  `json:"name"`
 	DefaultShopID *string `json:"defaultShopId"`
 }
@@ -58,10 +60,10 @@ func (a *app) authed(fn func(http.ResponseWriter, *http.Request) error) http.Han
 		}
 		u := &user{}
 		err = a.db.QueryRow(r.Context(), `
-			SELECT u.id, u.email, u.name, u.default_shop_id
+			SELECT u.id, u.phone, u.name, u.default_shop_id
 			FROM sessions s JOIN users u ON u.id = s.user_id
-			WHERE s.token_hash = $1 AND s.expires_at > now()`, hashToken(c.Value)).
-			Scan(&u.ID, &u.Email, &u.Name, &u.DefaultShopID)
+			WHERE s.token_hash = $1 AND s.expires_at > now() AND u.phone IS NOT NULL`, hashToken(c.Value)).
+			Scan(&u.ID, &u.Phone, &u.Name, &u.DefaultShopID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errUnauthorized
 		} else if err != nil {
@@ -84,93 +86,42 @@ func (a *app) startSession(ctx context.Context, w http.ResponseWriter, userID st
 	return nil
 }
 
-func normEmail(s string) (string, error) {
-	s = strings.ToLower(strings.TrimSpace(s))
-	if a, err := mail.ParseAddress(s); err != nil || a.Address != s || len(s) > 254 {
-		return "", invalid("Enter a valid email address")
-	}
-	return s, nil
-}
+var errNotRegistered = &apiError{http.StatusNotFound, "not_registered", "This number isn't registered. Ask the admin to add it."}
 
-func checkPassword(p string) error {
-	if len(p) < 8 || len(p) > 72 { // bcrypt only uses the first 72 bytes
-		return invalid("Password must be 8–72 characters")
+// phoneCheck runs before the app asks Firebase for an SMS, so we don't pay for
+// codes that can never sign in. The real allowlist check is in firebaseLogin.
+func (a *app) phoneCheck(w http.ResponseWriter, r *http.Request) error {
+	var in struct{ Phone string }
+	if err := decode(w, r, &in); err != nil {
+		return err
 	}
+	var ok bool
+	if err := a.db.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM users WHERE phone = $1)`, in.Phone).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return errNotRegistered
+	}
+	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 
-func (a *app) register(w http.ResponseWriter, r *http.Request) error {
-	var in struct{ Email, Password, Name, ShopName string }
+// firebaseLogin exchanges a Firebase phone-auth ID token for our own session.
+func (a *app) firebaseLogin(w http.ResponseWriter, r *http.Request) error {
+	var in struct{ IDToken string }
 	if err := decode(w, r, &in); err != nil {
 		return err
 	}
-	email, err := normEmail(in.Email)
+	phone, err := a.verifyFirebaseToken(r.Context(), in.IDToken)
 	if err != nil {
-		return err
+		return &apiError{http.StatusUnauthorized, "invalid_token", "Verification failed. Please try again."}
 	}
-	if err := checkPassword(in.Password); err != nil {
-		return err
-	}
-	name := strings.TrimSpace(in.Name)
-	if len(name) > 100 {
-		return invalid("Name is too long")
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
-	if err != nil {
-		return err
-	}
-	tx, err := a.db.Begin(r.Context())
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(r.Context())
 	var id string
-	err = tx.QueryRow(r.Context(), `
-		INSERT INTO users (email, name, password_hash) VALUES ($1, $2, $3)
-		ON CONFLICT (lower(email)) DO NOTHING RETURNING id`, email, name, string(hash)).Scan(&id)
+	err = a.db.QueryRow(r.Context(), `SELECT id FROM users WHERE phone = $1`, phone).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return conflict("An account with this email already exists")
+		return errNotRegistered // a real number, but not one the admin added
 	} else if err != nil {
 		return err
-	}
-	if s := strings.TrimSpace(in.ShopName); s != "" {
-		shopName, err := cleanName(s, "Shop name")
-		if err != nil {
-			return err
-		}
-		if _, err := createShopTx(r.Context(), tx, id, shopName, "", defaultTZ, true); err != nil {
-			return err
-		}
-	}
-	if err := tx.Commit(r.Context()); err != nil {
-		return err
-	}
-	if err := a.startSession(r.Context(), w, id); err != nil {
-		return err
-	}
-	return a.writeMe(w, r, id, http.StatusCreated)
-}
-
-// Spent comparing against when the email is unknown, so response time doesn't
-// reveal which emails have accounts.
-var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("not-a-real-password"), bcrypt.DefaultCost)
-
-func (a *app) login(w http.ResponseWriter, r *http.Request) error {
-	var in struct{ Email, Password string }
-	if err := decode(w, r, &in); err != nil {
-		return err
-	}
-	var id, hash string
-	err := a.db.QueryRow(r.Context(), `SELECT id, password_hash FROM users WHERE lower(email) = lower($1)`,
-		strings.TrimSpace(in.Email)).Scan(&id, &hash)
-	if errors.Is(err, pgx.ErrNoRows) {
-		bcrypt.CompareHashAndPassword(dummyHash, []byte(in.Password))
-		return &apiError{http.StatusUnauthorized, "invalid_credentials", "Incorrect email or password"}
-	} else if err != nil {
-		return err
-	}
-	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) != nil {
-		return &apiError{http.StatusUnauthorized, "invalid_credentials", "Incorrect email or password"}
 	}
 	a.db.Exec(r.Context(), `DELETE FROM sessions WHERE expires_at < now()`)
 	if err := a.startSession(r.Context(), w, id); err != nil {
@@ -197,102 +148,119 @@ func (a *app) me(w http.ResponseWriter, r *http.Request) error {
 
 func (a *app) writeMe(w http.ResponseWriter, r *http.Request, id string, status int) error {
 	u := user{}
-	if err := a.db.QueryRow(r.Context(), `SELECT id, email, name, default_shop_id FROM users WHERE id = $1`, id).
-		Scan(&u.ID, &u.Email, &u.Name, &u.DefaultShopID); err != nil {
+	if err := a.db.QueryRow(r.Context(), `SELECT id, phone, name, default_shop_id FROM users WHERE id = $1`, id).
+		Scan(&u.ID, &u.Phone, &u.Name, &u.DefaultShopID); err != nil {
 		return err
 	}
 	return writeJSON(w, status, map[string]any{"user": u})
 }
 
-// forgotPassword always answers 204 so it can't be used to probe for accounts.
-func (a *app) forgotPassword(w http.ResponseWriter, r *http.Request) error {
-	var in struct{ Email string }
-	if err := decode(w, r, &in); err != nil {
-		return err
+// Firebase ID tokens are RS256 JWTs signed with Google's rotating keys:
+// https://firebase.google.com/docs/auth/admin/verify-id-tokens#verify_id_tokens_using_a_third-party_jwt_library
+const firebaseCertsURL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
+
+var (
+	fbMu      sync.Mutex
+	fbCache   map[string]*rsa.PublicKey
+	fbExpires time.Time
+)
+
+// firebaseKeys returns Google's token-signing keys, cached for the max-age
+// Google sends.
+func firebaseKeys(ctx context.Context) (map[string]*rsa.PublicKey, error) {
+	fbMu.Lock()
+	defer fbMu.Unlock()
+	if time.Now().Before(fbExpires) {
+		return fbCache, nil
 	}
-	var id, email string
-	err := a.db.QueryRow(r.Context(), `SELECT id, email FROM users WHERE lower(email) = lower($1)`,
-		strings.TrimSpace(in.Email)).Scan(&id, &email)
-	if err == nil {
-		tok, hash := newToken()
-		if _, err := a.db.Exec(r.Context(), `INSERT INTO password_reset_tokens (token_hash, user_id, expires_at) VALUES ($1, $2, $3)`,
-			hash, id, time.Now().Add(resetTTL)); err != nil {
-			return err
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, firebaseCertsURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("firebase certs: %s", res.Status)
+	}
+	var pems map[string]string
+	if err := json.NewDecoder(res.Body).Decode(&pems); err != nil {
+		return nil, err
+	}
+	keys := map[string]*rsa.PublicKey{}
+	for kid, p := range pems {
+		if b, _ := pem.Decode([]byte(p)); b != nil {
+			if c, err := x509.ParseCertificate(b.Bytes); err == nil {
+				if k, ok := c.PublicKey.(*rsa.PublicKey); ok {
+					keys[kid] = k
+				}
+			}
 		}
-		link := strings.TrimRight(a.cfg.AppURL, "/") + "/reset-password?token=" + tok
-		go a.sendResetEmail(email, link)
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return err
 	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	maxAge := time.Hour
+	if _, v, ok := strings.Cut(res.Header.Get("Cache-Control"), "max-age="); ok {
+		if n, err := strconv.Atoi(strings.TrimSpace(strings.Split(v, ",")[0])); err == nil {
+			maxAge = time.Duration(n) * time.Second
+		}
+	}
+	fbCache, fbExpires = keys, time.Now().Add(maxAge)
+	return keys, nil
 }
 
-func (a *app) sendResetEmail(to, link string) {
-	if a.cfg.SMTPHost == "" {
-		log.Printf("SMTP not configured; password reset link for %s: %s", to, link)
-		return
+// verifyFirebaseToken checks a Firebase ID token and returns its verified
+// E.164 phone number.
+func (a *app) verifyFirebaseToken(ctx context.Context, tok string) (string, error) {
+	bad := errors.New("invalid firebase token")
+	parts := strings.Split(tok, ".")
+	if len(parts) != 3 {
+		return "", bad
 	}
-	msg := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: Reset your Frozen Shake password\r\n"+
-		"Content-Type: text/plain; charset=utf-8\r\n\r\n"+
-		"Someone asked to reset your Frozen Shake Cash Tracker password.\r\n\r\n"+
-		"Open this link within 1 hour to choose a new one:\r\n%s\r\n\r\n"+
-		"If this wasn't you, you can ignore this email.\r\n", a.cfg.SMTPFrom, to, link)
-	from := a.cfg.SMTPFrom
-	if addr, err := mail.ParseAddress(from); err == nil {
-		from = addr.Address
+	var hdr struct{ Alg, Kid string }
+	var c struct {
+		Aud, Iss, Sub string
+		Exp, Iat      int64
+		AuthTime      int64  `json:"auth_time"`
+		Phone         string `json:"phone_number"`
+		Firebase      struct {
+			Provider string `json:"sign_in_provider"`
+		}
 	}
-	var auth smtp.Auth
-	if a.cfg.SMTPUser != "" {
-		auth = smtp.PlainAuth("", a.cfg.SMTPUser, a.cfg.SMTPPass, a.cfg.SMTPHost)
+	if jwtPart(parts[0], &hdr) != nil || jwtPart(parts[1], &c) != nil || hdr.Alg != "RS256" {
+		return "", bad
 	}
-	if err := smtp.SendMail(a.cfg.SMTPHost+":"+a.cfg.SMTPPort, auth, from, []string{to}, []byte(msg)); err != nil {
-		log.Printf("send reset email to %s: %v", to, err)
+	keysFn := a.fbKeys
+	if keysFn == nil {
+		keysFn = firebaseKeys
 	}
+	keys, err := keysFn(ctx)
+	if err != nil {
+		return "", err
+	}
+	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
+	key := keys[hdr.Kid]
+	if key == nil || err != nil {
+		return "", bad
+	}
+	sum := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	if rsa.VerifyPKCS1v15(key, crypto.SHA256, sum[:], sig) != nil {
+		return "", bad
+	}
+	now, p := time.Now().Unix(), a.cfg.FirebaseProject
+	if p == "" || c.Aud != p || c.Iss != "https://securetoken.google.com/"+p || c.Sub == "" ||
+		c.Exp <= now || c.Iat > now+60 || c.AuthTime > now+60 ||
+		now-c.AuthTime > 300 || // the code must have been entered in the last 5 minutes
+		c.Firebase.Provider != "phone" || c.Phone == "" {
+		return "", bad
+	}
+	return c.Phone, nil
 }
 
-func (a *app) resetPassword(w http.ResponseWriter, r *http.Request) error {
-	var in struct{ Token, Password string }
-	if err := decode(w, r, &in); err != nil {
-		return err
-	}
-	if err := checkPassword(in.Password); err != nil {
-		return err
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+func jwtPart(s string, v any) error {
+	b, err := base64.RawURLEncoding.DecodeString(s)
 	if err != nil {
 		return err
 	}
-	tx, err := a.db.Begin(r.Context())
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(r.Context())
-	var userID string
-	err = tx.QueryRow(r.Context(), `
-		UPDATE password_reset_tokens SET used_at = now()
-		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
-		RETURNING user_id`, hashToken(in.Token)).Scan(&userID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return invalid("This reset link is invalid or has expired")
-	} else if err != nil {
-		return err
-	}
-	// New password: kill every existing session and any other outstanding links.
-	if _, err := tx.Exec(r.Context(), `UPDATE users SET password_hash = $2 WHERE id = $1`, userID, string(hash)); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(r.Context(), `DELETE FROM sessions WHERE user_id = $1`, userID); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(r.Context(), `DELETE FROM password_reset_tokens WHERE user_id = $1 AND used_at IS NULL`, userID); err != nil {
-		return err
-	}
-	if err := tx.Commit(r.Context()); err != nil {
-		return err
-	}
-	if err := a.startSession(r.Context(), w, userID); err != nil {
-		return err
-	}
-	return a.writeMe(w, r, userID, http.StatusOK)
+	return json.Unmarshal(b, v)
 }

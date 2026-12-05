@@ -14,7 +14,7 @@ import Day from './pages/Day'
 import Partners from './pages/Partners'
 import Staff from './pages/Staff'
 import Settings from './pages/Settings'
-import { CreateFirstShop, ForgotPassword, Login, Register, ResetPassword } from './pages/Auth'
+import { Login, NoShop } from './pages/Auth'
 
 function App() {
   const { user, shops, ready, bootError, retryBoot } = useSession()
@@ -35,16 +35,13 @@ function App() {
   }
   return (
     <Routes>
-      <Route path="/reset-password" element={<ResetPassword />} />
       {!user ? (
         <>
           <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
-          <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </>
       ) : shops.length === 0 ? (
-        <Route path="*" element={<CreateFirstShop />} />
+        <Route path="*" element={<NoShop />} />
       ) : (
         <>
           <Route element={<Layout />}>

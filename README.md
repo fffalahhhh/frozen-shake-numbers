@@ -22,11 +22,41 @@ cp .env.example .env        # optional; defaults work for local use
 docker compose up --build
 ```
 
-Open <http://localhost:8080> and create an account. Your first shop starts with
-the default categories and partners already set up.
+Sign-in is by phone number and SMS code (Firebase phone auth). There is no
+sign-up: add yourself first (see [Users and shops](#users-and-shops)), then open
+<http://127.0.0.1:8080>. For local testing, add a test number with a fixed code
+in the Firebase console (Authentication → Sign-in method → Phone → Phone
+numbers for testing) and add `127.0.0.1` to Authentication → Settings →
+Authorized domains.
 
-Password-reset emails go out over SMTP when `SMTP_HOST` is set. Without it, the
-reset link is printed to the API log: `docker compose logs api | grep reset`.
+## Users and shops
+
+Only the admin creates users, shops and memberships, directly in the database
+(psql, or Neon's SQL editor). A user can sign in only if their `phone` is set,
+in E.164 form (`+91` followed by 10 digits).
+
+```sql
+-- Add a user
+INSERT INTO users (phone, name) VALUES ('+919876543210', 'Asim');
+
+-- Create a shop owned by that user (adds the default expense categories;
+-- partners are added in the app)
+SELECT create_shop('+919876543210', 'Frozen Shake MG Road');
+
+-- Give another user access to a shop
+INSERT INTO shop_members (shop_id, user_id, role)
+SELECT s.id, u.id, 'member' FROM shops s, users u
+WHERE s.name = 'Frozen Shake MG Road' AND u.phone = '+919812345678';
+
+-- Revoke access
+DELETE FROM shop_members WHERE user_id = '…' AND shop_id = '…'; -- one shop
+UPDATE users SET phone = NULL WHERE id = '…';                   -- block sign-in now, keep history
+
+-- Delete a shop and all of its records
+DELETE FROM shops WHERE id = '…';
+```
+
+A signed-in user who isn't a member of any shop sees "No shop assigned yet".
 
 ## Local development
 
@@ -70,9 +100,8 @@ cd frontend && npm test
 |---|---|---|
 | `DATABASE_URL` | `postgres://frozen:frozen@localhost:55433/frozen?sslmode=disable` | |
 | `ADDR` | `:8080` | Listen address |
-| `APP_URL` | `http://localhost:5173` | Public app URL, used in reset links |
 | `COOKIE_SECURE` | `false` | Set to `true` behind HTTPS |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | – | Password-reset email |
+| `FIREBASE_PROJECT_ID` | `frozen-shake` | Firebase project whose phone-auth ID tokens are accepted. Must match `frontend/src/firebase.ts` |
 | `GOOGLE_SA_JSON`, `GOOGLE_SHEETS` | – | Google Sheets mirror, below |
 
 ### Google Sheets mirror
@@ -144,8 +173,8 @@ API reference: [docs/API.md](docs/API.md).
 ```
 backend/            Go API
   main.go           config, migrations runner, routes
-  auth.go           register/login/logout/reset, sessions
-  shops.go          shop CRUD + tenant middleware + default seeds
+  auth.go           phone sign-in (Firebase ID token check), sessions
+  shops.go          shop read/update + tenant middleware
   records.go        revenue, expenses, handovers, categories, partners, history
   export.go         PDF statement (fpdf, with the Inter font embedded from fonts/)
   httpx.go          JSON/errors/validation helpers

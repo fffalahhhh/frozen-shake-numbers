@@ -140,8 +140,8 @@ func heads(names ...string) []any {
 // hidden or second Salaries category still counts, so history doesn't vanish).
 const salaryCats = `(SELECT id FROM expense_categories WHERE shop_id = $1 AND name ~* 'salar')`
 
-// enteredBy joins users as u: the user's name, or their email if they have none.
-const enteredBy = `COALESCE(NULLIF(u.name, ''), u.email, '')`
+// enteredBy joins users as u: the user's name, or their phone if they have none.
+const enteredBy = `COALESCE(NULLIF(u.name, ''), u.phone, '')`
 
 // query runs sql with args and turns each result row into a sheet row via scan.
 func query(ctx context.Context, db pgx.Tx, sql string, args []any, scan func(pgx.CollectableRow) ([]any, error)) ([][]any, error) {

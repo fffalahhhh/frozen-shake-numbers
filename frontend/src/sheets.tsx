@@ -133,6 +133,7 @@ export function TxnSheet(props: TxnProps) {
             {kind === 'handover' && <option value="">Choose a partner…</option>}
             {choices.map((c) => <option key={c.id} value={c.id}>{c.name}{c.active ? '' : ' (inactive)'}</option>)}
           </select>
+          {kind === 'handover' && choices.length === 0 && <p className="hint">No partners yet. Add them in Settings first.</p>}
         </label>
         <label className="field">
           <span>Note <small style={{ color: 'var(--muted)', fontWeight: 400 }}>(optional)</small></span>

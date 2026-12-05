@@ -8,14 +8,22 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -36,13 +44,46 @@ func TestINR(t *testing.T) {
 	}
 }
 
-func newTestServer(t *testing.T) *httptest.Server {
+// testServer keeps the app next to its server so helpers can seed the DB.
+type testServer struct {
+	*httptest.Server
+	a *app
+}
+
+func newTestServer(t *testing.T) *testServer {
 	t.Helper()
 	_, srv := newTestApp(t)
 	return srv
 }
 
-func newTestApp(t *testing.T) (*app, *httptest.Server) {
+const testProject = "test-project"
+
+// testKey stands in for Google's Firebase token-signing key.
+var testKey, _ = rsa.GenerateKey(rand.Reader, 2048)
+
+func testKeys(context.Context) (map[string]*rsa.PublicKey, error) {
+	return map[string]*rsa.PublicKey{"test-kid": &testKey.PublicKey}, nil
+}
+
+// firebaseToken builds a Firebase-style phone ID token; edit tweaks the claims.
+func firebaseToken(key *rsa.PrivateKey, phone string, edit func(map[string]any)) string {
+	now := time.Now().Unix()
+	claims := map[string]any{
+		"iss": "https://securetoken.google.com/" + testProject, "aud": testProject, "sub": "uid-" + phone,
+		"iat": now, "exp": now + 3600, "auth_time": now, "phone_number": phone,
+		"firebase": map[string]any{"sign_in_provider": "phone"},
+	}
+	if edit != nil {
+		edit(claims)
+	}
+	enc := func(v any) string { b, _ := json.Marshal(v); return base64.RawURLEncoding.EncodeToString(b) }
+	signed := enc(map[string]string{"alg": "RS256", "kid": "test-kid", "typ": "JWT"}) + "." + enc(claims)
+	sum := sha256.Sum256([]byte(signed))
+	sig, _ := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, sum[:])
+	return signed + "." + base64.RawURLEncoding.EncodeToString(sig)
+}
+
+func newTestApp(t *testing.T) (*app, *testServer) {
 	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
@@ -60,8 +101,8 @@ func newTestApp(t *testing.T) (*app, *httptest.Server) {
 	if err := migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	a := &app{db: db, cfg: config{AppURL: "http://test"}}
-	srv := httptest.NewServer(a.routes())
+	a := &app{db: db, cfg: config{FirebaseProject: testProject}, fbKeys: testKeys}
+	srv := &testServer{httptest.NewServer(a.routes()), a}
 	t.Cleanup(srv.Close)
 	return a, srv
 }
@@ -70,11 +111,12 @@ type client struct {
 	t    *testing.T
 	base string
 	http *http.Client
+	srv  *testServer
 }
 
-func newClient(t *testing.T, srv *httptest.Server) *client {
+func newClient(t *testing.T, srv *testServer) *client {
 	jar, _ := cookiejar.New(nil)
-	return &client{t, srv.URL, &http.Client{Jar: jar}}
+	return &client{t, srv.URL, &http.Client{Jar: jar}, srv}
 }
 
 // do sends a JSON request and decodes the JSON response (if any) into a map.
@@ -105,17 +147,41 @@ func (c *client) must(want int, method, path string, body any) map[string]any {
 	return out
 }
 
-// signup registers a user with one shop and returns (shopId, firstCategoryId, firstPartnerId).
-func (c *client) signup(email string) (string, string, string) {
-	c.must(201, "POST", "/api/auth/register", map[string]any{"email": email, "password": "password123", "shopName": "Frozen Shake"})
+var phoneSeq atomic.Int64
+
+// addUser inserts a user the way the admin does, returning the phone.
+func (c *client) addUser(name string) string {
+	c.t.Helper()
+	phone := fmt.Sprintf("+9190000%05d", phoneSeq.Add(1))
+	if _, err := c.srv.a.db.Exec(context.Background(), `INSERT INTO users (phone, name) VALUES ($1, $2)`, phone, name); err != nil {
+		c.t.Fatal(err)
+	}
+	return phone
+}
+
+func (c *client) login(phone string) map[string]any {
+	c.t.Helper()
+	return c.must(200, "POST", "/api/auth/firebase", map[string]any{"idToken": firebaseToken(testKey, phone, nil)})
+}
+
+// signup adds a user, creates their shop with the admin's create_shop(), signs
+// in and adds one partner. Returns (shopId, firstCategoryId, partnerId).
+func (c *client) signup(name string) (string, string, string) {
+	c.t.Helper()
+	phone := c.addUser(name)
+	if _, err := c.srv.a.db.Exec(context.Background(), `SELECT create_shop($1, 'Frozen Shake')`, phone); err != nil {
+		c.t.Fatal(err)
+	}
+	c.login(phone)
 	shops := c.must(200, "GET", "/api/shops", nil)["shops"].([]any)
 	shop := shops[0].(map[string]any)["id"].(string)
 	cats := c.must(200, "GET", "/api/shops/"+shop+"/categories", nil)["categories"].([]any)
 	parts := c.must(200, "GET", "/api/shops/"+shop+"/partners", nil)["partners"].([]any)
-	if len(cats) != 4 || len(parts) != 5 {
+	if len(cats) != 4 || len(parts) != 0 {
 		c.t.Fatalf("seed: got %d categories, %d partners", len(cats), len(parts))
 	}
-	return shop, cats[0].(map[string]any)["id"].(string), parts[0].(map[string]any)["id"].(string)
+	partner := c.must(201, "POST", "/api/shops/"+shop+"/partners", map[string]any{"name": "Falah"})["id"].(string)
+	return shop, cats[0].(map[string]any)["id"].(string), partner
 }
 
 func TestCashInHand(t *testing.T) {
@@ -266,8 +332,62 @@ func TestTenantIsolation(t *testing.T) {
 	anon.must(401, "GET", "/api/shops", nil)
 	alice.must(204, "POST", "/api/auth/logout", nil)
 	alice.must(401, "GET", "/api/auth/me", nil)
-	anon.must(401, "POST", "/api/auth/login", map[string]any{"email": "alice@example.com", "password": "wrong-password"})
-	alice.must(200, "POST", "/api/auth/login", map[string]any{"email": "ALICE@example.com", "password": "password123"})
+
+	// Shops are created and deleted by the admin only.
+	bob.must(404, "POST", "/api/shops", map[string]any{"name": "Mine"})
+	bob.must(404, "DELETE", b, nil)
+	bob.must(200, "GET", b, nil)
+}
+
+func TestPhoneLogin(t *testing.T) {
+	srv := newTestServer(t)
+	c := newClient(t, srv)
+	phone := c.addUser("Asim")
+	unknown := "+919999999999"
+
+	c.must(204, "POST", "/api/auth/phone/check", map[string]any{"phone": phone})
+	c.must(404, "POST", "/api/auth/phone/check", map[string]any{"phone": unknown})
+
+	other, _ := rsa.GenerateKey(rand.Reader, 2048)
+	old := time.Now().Add(-10 * time.Minute).Unix()
+	for name, tok := range map[string]string{
+		"garbage":       "not.a.token",
+		"wrong key":     firebaseToken(other, phone, nil),
+		"wrong aud":     firebaseToken(testKey, phone, func(m map[string]any) { m["aud"] = "someone-else" }),
+		"wrong iss":     firebaseToken(testKey, phone, func(m map[string]any) { m["iss"] = "https://securetoken.google.com/someone-else" }),
+		"expired":       firebaseToken(testKey, phone, func(m map[string]any) { m["exp"] = time.Now().Unix() - 1 }),
+		"stale sign-in": firebaseToken(testKey, phone, func(m map[string]any) { m["auth_time"], m["iat"] = old, old }),
+		"not phone":     firebaseToken(testKey, phone, func(m map[string]any) { m["firebase"] = map[string]any{"sign_in_provider": "password"} }),
+		"no sub":        firebaseToken(testKey, phone, func(m map[string]any) { m["sub"] = "" }),
+	} {
+		if got, out := c.do("POST", "/api/auth/firebase", map[string]any{"idToken": tok}); got != 401 {
+			t.Errorf("%s: got %d %v, want 401", name, got, out)
+		}
+	}
+	// Verified by Firebase, but not on the allowlist.
+	c.must(404, "POST", "/api/auth/firebase", map[string]any{"idToken": firebaseToken(testKey, unknown, nil)})
+	c.must(401, "GET", "/api/auth/me", nil)
+
+	u := c.login(phone)["user"].(map[string]any)
+	if u["phone"] != phone || u["name"] != "Asim" {
+		t.Errorf("user = %v", u)
+	}
+	// No shop yet: signed in, empty list (the app shows "ask the admin").
+	if n := len(c.must(200, "GET", "/api/shops", nil)["shops"].([]any)); n != 0 {
+		t.Errorf("got %d shops, want 0", n)
+	}
+
+	// Admin clears the phone: existing sessions stop working at once.
+	if _, err := srv.a.db.Exec(context.Background(), `UPDATE users SET phone = NULL WHERE phone = $1`, phone); err != nil {
+		t.Fatal(err)
+	}
+	c.must(401, "GET", "/api/auth/me", nil)
+	c.must(404, "POST", "/api/auth/firebase", map[string]any{"idToken": firebaseToken(testKey, phone, nil)})
+
+	// The DB rejects malformed numbers, even from hand-written SQL.
+	if _, err := srv.a.db.Exec(context.Background(), `INSERT INTO users (phone) VALUES ('98765 43210')`); err == nil {
+		t.Error("malformed phone accepted")
+	}
 }
 
 func TestDuesAndLeaves(t *testing.T) {

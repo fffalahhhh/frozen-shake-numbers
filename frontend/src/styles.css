@@ -259,6 +259,8 @@ h1, h2, h3 { margin: 0; line-height: 1.2; }
   border: 1px solid var(--border); background: var(--card); font-size: 16px;
 }
 .field textarea { min-height: 76px; resize: vertical; }
+.phoneInput { display: flex; align-items: center; gap: 8px; }
+.phoneInput > span { font-size: 16px; font-weight: 600; color: var(--muted); }
 /* iOS Safari sizes native date inputs to their content and ignores width: 100% */
 .field input[type="datetime-local"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; text-align: left; }
 .field input[type="datetime-local"]::-webkit-date-and-time-value { text-align: left; }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rsa"
 	"embed"
 	"fmt"
 	"io/fs"
@@ -23,24 +24,20 @@ import (
 var migrationsFS embed.FS
 
 type config struct {
-	Addr         string
-	DatabaseURL  string
-	AppURL       string // public URL of the web app, used in reset-password emails
-	CookieSecure bool
-	SMTPHost     string
-	SMTPPort     string
-	SMTPUser     string
-	SMTPPass     string
-	SMTPFrom     string
-	StaticDir    string // built PWA to serve alongside the API (single-container deploys)
-	GoogleSAJSON string // service-account key for the Google Sheets mirror (sheets.go)
-	GoogleSheets string // "shopId=sheetURL,..."
+	Addr            string
+	DatabaseURL     string
+	CookieSecure    bool
+	FirebaseProject string // Firebase project ID: phone-OTP ID tokens must be issued for it
+	StaticDir       string // built PWA to serve alongside the API (single-container deploys)
+	GoogleSAJSON    string // service-account key for the Google Sheets mirror (sheets.go)
+	GoogleSheets    string // "shopId=sheetURL,..."
 }
 
 type app struct {
 	db     *pgxpool.Pool
 	cfg    config
-	sheets *sheetSync // nil when the Sheets mirror isn't configured
+	sheets *sheetSync                                               // nil when the Sheets mirror isn't configured
+	fbKeys func(context.Context) (map[string]*rsa.PublicKey, error) // nil = firebaseKeys; tests swap it
 }
 
 func env(key, def string) string {
@@ -52,18 +49,13 @@ func env(key, def string) string {
 
 func loadConfig() config {
 	return config{
-		Addr:         env("ADDR", ":"+env("PORT", "8080")), // PORT: set by hosts like Render
-		DatabaseURL:  env("DATABASE_URL", "postgres://frozen:frozen@localhost:55433/frozen?sslmode=disable"),
-		AppURL:       env("APP_URL", "http://localhost:5173"),
-		CookieSecure: env("COOKIE_SECURE", "false") == "true",
-		SMTPHost:     os.Getenv("SMTP_HOST"),
-		SMTPPort:     env("SMTP_PORT", "587"),
-		SMTPUser:     os.Getenv("SMTP_USER"),
-		SMTPPass:     os.Getenv("SMTP_PASS"),
-		SMTPFrom:     env("SMTP_FROM", "Frozen Shake <no-reply@frozenshake.local>"),
-		StaticDir:    os.Getenv("STATIC_DIR"),
-		GoogleSAJSON: os.Getenv("GOOGLE_SA_JSON"),
-		GoogleSheets: os.Getenv("GOOGLE_SHEETS"),
+		Addr:            env("ADDR", ":"+env("PORT", "8080")), // PORT: set by hosts like Render
+		DatabaseURL:     env("DATABASE_URL", "postgres://frozen:frozen@localhost:55433/frozen?sslmode=disable"),
+		CookieSecure:    env("COOKIE_SECURE", "false") == "true",
+		FirebaseProject: env("FIREBASE_PROJECT_ID", "frozen-shake"), // must match frontend/src/firebase.ts
+		StaticDir:       os.Getenv("STATIC_DIR"),
+		GoogleSAJSON:    os.Getenv("GOOGLE_SA_JSON"),
+		GoogleSheets:    os.Getenv("GOOGLE_SHEETS"),
 	}
 }
 
@@ -149,18 +141,14 @@ func (a *app) routes() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 
-	m.Handle("POST /api/auth/register", h(a.register))
-	m.Handle("POST /api/auth/login", h(a.login))
+	m.Handle("POST /api/auth/phone/check", h(a.phoneCheck))
+	m.Handle("POST /api/auth/firebase", h(a.firebaseLogin))
 	m.Handle("POST /api/auth/logout", h(a.logout))
-	m.Handle("POST /api/auth/forgot-password", h(a.forgotPassword))
-	m.Handle("POST /api/auth/reset-password", h(a.resetPassword))
 	m.Handle("GET /api/auth/me", a.authed(a.me))
 
 	m.Handle("GET /api/shops", a.authed(a.listShops))
-	m.Handle("POST /api/shops", a.authed(a.createShop))
 	m.Handle("GET /api/shops/{shopId}", a.shop(roleMember, a.getShop))
 	m.Handle("PUT /api/shops/{shopId}", a.shop(roleMember, a.updateShop))
-	m.Handle("DELETE /api/shops/{shopId}", a.shop(roleOwner, a.deleteShop))
 
 	m.Handle("GET /api/shops/{shopId}/revenue", a.shop(roleMember, a.listRevenue))
 	m.Handle("PUT /api/shops/{shopId}/revenue/{date}", a.shop(roleMember, a.putRevenue))
@@ -221,9 +209,9 @@ func spa(dir string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hd := w.Header()
 		hd.Set("X-Content-Type-Options", "nosniff")
-		hd.Set("Referrer-Policy", "same-origin")
+		hd.Set("Referrer-Policy", "strict-origin-when-cross-origin") // Google APIs check the origin
 		hd.Set("X-Frame-Options", "DENY")
-		hd.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+		hd.Set("Content-Security-Policy", csp) // keep in sync with frontend/nginx.conf
 		p := path.Clean("/" + r.URL.Path)
 		if fi, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); err != nil || fi.IsDir() {
 			r.URL.Path = "/" // SPA route (or a directory): serve index.html
@@ -236,6 +224,14 @@ func spa(dir string) http.Handler {
 		files.ServeHTTP(w, r)
 	})
 }
+
+// csp allows Firebase phone auth: reCAPTCHA scripts and frames, the Identity
+// Toolkit API, and the project's auth domain.
+const csp = "default-src 'self'; " +
+	"script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://apis.google.com; " +
+	"frame-src https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/ https://frozen-shake.firebaseapp.com; " +
+	"connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google.com/recaptcha/; " +
+	"img-src 'self' data: https://www.gstatic.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
 
 func logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
