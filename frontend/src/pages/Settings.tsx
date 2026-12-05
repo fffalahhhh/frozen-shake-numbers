@@ -191,8 +191,7 @@ function NamedList(props: {
 }
 
 function ShopDetails({ shop }: { shop: Shop }) {
-  const { reloadShops, selectShop } = useSession()
-  const confirm = useConfirm()
+  const { reloadShops } = useSession()
   const [form, setForm] = useState({ name: shop.name, address: shop.address, timezone: shop.timezone })
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const owner = shop.role === 'owner'
@@ -212,22 +211,6 @@ function ShopDetails({ shop }: { shop: Shop }) {
     try {
       await api(`/shops/${shop.id}`, 'PUT', { isDefault })
       await reloadShops()
-    } catch (err) {
-      setMsg({ ok: false, text: errMsg(err) })
-    }
-  }
-  const remove = async () => {
-    const ok = await confirm({
-      title: `Delete ${shop.name}?`,
-      message: 'This permanently deletes the shop and all of its revenue, expenses, handovers, categories, partners, staff and leaves. This can’t be undone.',
-      confirm: 'Delete shop',
-    })
-    if (!ok) return
-    try {
-      await api(`/shops/${shop.id}`, 'DELETE')
-      const rest = await reloadShops()
-      const next = rest.find((s) => s.isDefault) ?? rest[0]
-      if (next) selectShop(next.id)
     } catch (err) {
       setMsg({ ok: false, text: errMsg(err) })
     }
@@ -253,7 +236,6 @@ function ShopDetails({ shop }: { shop: Shop }) {
         {msg && <p className={msg.ok ? 'hint' : 'formError'}>{msg.ok && <Check size={14} />} {msg.text}</p>}
         {owner && (
           <div className="sheetActions">
-            <button type="button" className="btn danger" onClick={remove}>Delete shop</button>
             <button className="btn">Save details</button>
           </div>
         )}
@@ -263,22 +245,7 @@ function ShopDetails({ shop }: { shop: Shop }) {
 }
 
 function Shops() {
-  const { shops, shop, selectShop, reloadShops } = useSession()
-  const [name, setName] = useState('')
-  const [error, setError] = useState('')
-  const add = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!name.trim()) return
-    try {
-      const { shop: created } = await api<{ shop: Shop }>('/shops', 'POST', { name: name.trim() })
-      await reloadShops()
-      selectShop(created.id)
-      setName('')
-      setError('')
-    } catch (err) {
-      setError(errMsg(err))
-    }
-  }
+  const { shops, shop, selectShop } = useSession()
   return (
     <section>
       <div className="sectionHead"><h2>Your shops</h2><span className="count">{shops.length}</span></div>
@@ -291,12 +258,7 @@ function Shops() {
           </button>
         ))}
       </div>
-      <form className="addRow mt" onSubmit={add}>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New shop name" maxLength={60} aria-label="New shop name" />
-        <button className="plus" aria-label="Create shop"><Plus size={20} /></button>
-      </form>
-      <p className="hint">New shops start with the default categories and partners. Records are never shared between shops.</p>
-      {error && <p className="formError">{error}</p>}
+      <p className="hint">Shops are added by the admin. Records are never shared between shops.</p>
     </section>
   )
 }
@@ -341,7 +303,7 @@ function AppSection() {
       <div className="list mt">
         <div className="row">
           <span className="iconTile soft"><User size={18} strokeWidth={1.7} /></span>
-          <span className="rowCopy"><b>{user?.name || 'Signed in'}</b><small>{user?.email}</small></span>
+          <span className="rowCopy"><b>{user?.name || 'Signed in'}</b><small>{user?.phone}</small></span>
           <button className="pill" onClick={signOut}><LogOut size={14} style={{ verticalAlign: -2 }} /> Sign out</button>
         </div>
       </div>

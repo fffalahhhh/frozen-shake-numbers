@@ -1,20 +1,12 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-)
-
-const defaultTZ = "Asia/Kolkata"
-
-var (
-	defaultCategories = []string{"Shop Stock", "Shop Utilities", "Salaries", "Advance"}
-	defaultPartners   = []string{"Falah", "Kais", "Hussain", "Raees", "Alkama"}
 )
 
 type role int
@@ -131,74 +123,6 @@ func (in *shopInput) validate() error {
 	return nil
 }
 
-func (a *app) createShop(w http.ResponseWriter, r *http.Request) error {
-	var in shopInput
-	if err := decode(w, r, &in); err != nil {
-		return err
-	}
-	if in.Name == nil {
-		return invalid("Shop name is required")
-	}
-	if err := in.validate(); err != nil {
-		return err
-	}
-	address, tz := "", defaultTZ
-	if in.Address != nil {
-		address = *in.Address
-	}
-	if in.Timezone != nil {
-		tz = *in.Timezone
-	}
-	u := currentUser(r)
-	tx, err := a.db.Begin(r.Context())
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(r.Context())
-	makeDefault := u.DefaultShopID == nil || (in.IsDefault != nil && *in.IsDefault)
-	id, err := createShopTx(r.Context(), tx, u.ID, *in.Name, address, tz, makeDefault)
-	if err != nil {
-		return err
-	}
-	if err := tx.Commit(r.Context()); err != nil {
-		return err
-	}
-	s, err := scanShop(a.db.QueryRow(r.Context(), shopSelect+` AND s.id = $2`, u.ID, id))
-	if err != nil {
-		return err
-	}
-	return writeJSON(w, http.StatusCreated, map[string]any{"shop": s})
-}
-
-// createShopTx creates a shop owned by userID and seeds its default expense
-// categories and partners.
-func createShopTx(ctx context.Context, tx pgx.Tx, userID, name, address, tz string, makeDefault bool) (string, error) {
-	var id string
-	if err := tx.QueryRow(ctx, `INSERT INTO shops (name, address, timezone) VALUES ($1, $2, $3) RETURNING id`,
-		name, address, tz).Scan(&id); err != nil {
-		return "", err
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO shop_members (shop_id, user_id, role) VALUES ($1, $2, 'owner')`, id, userID); err != nil {
-		return "", err
-	}
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO expense_categories (shop_id, name, is_default, sort_order)
-		SELECT $1, n, true, i FROM unnest($2::text[]) WITH ORDINALITY AS t(n, i)`, id, defaultCategories); err != nil {
-		return "", err
-	}
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO partners (shop_id, name, sort_order)
-		SELECT $1, n, i FROM unnest($2::text[]) WITH ORDINALITY AS t(n, i)`, id, defaultPartners); err != nil {
-		return "", err
-	}
-	if makeDefault {
-		if _, err := tx.Exec(ctx, `UPDATE users SET default_shop_id = $1 WHERE id = $2`, id, userID); err != nil {
-			return "", err
-		}
-	}
-	return id, nil
-}
-
 func (a *app) updateShop(w http.ResponseWriter, r *http.Request, sc shopCtx) error {
 	var in shopInput
 	if err := decode(w, r, &in); err != nil {
@@ -234,13 +158,4 @@ func (a *app) updateShop(w http.ResponseWriter, r *http.Request, sc shopCtx) err
 		return err
 	}
 	return a.getShop(w, r, sc)
-}
-
-func (a *app) deleteShop(w http.ResponseWriter, r *http.Request, sc shopCtx) error {
-	// Cascades to every record of this shop (and only this shop).
-	if _, err := a.db.Exec(r.Context(), `DELETE FROM shops WHERE id = $1`, sc.ID); err != nil {
-		return err
-	}
-	w.WriteHeader(http.StatusNoContent)
-	return nil
 }

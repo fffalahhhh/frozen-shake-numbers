@@ -1,7 +1,7 @@
 # Frozen Shake Cash Tracker — REST API
 
 Base path: `/api`. All bodies are JSON. Authentication is an HttpOnly session
-cookie (`fs_session`, SameSite=Lax) set by register / login / reset-password.
+cookie (`fs_session`, SameSite=Lax) set by `POST /auth/firebase`.
 
 ## Conventions
 
@@ -18,10 +18,10 @@ cookie (`fs_session`, SameSite=Lax) set by register / login / reset-password.
 
   | Status | code | Meaning |
   |---|---|---|
-  | 401 | `unauthorized` / `invalid_credentials` | Not signed in / wrong email or password |
+  | 401 | `unauthorized` / `invalid_token` | Not signed in / Firebase ID token rejected |
   | 403 | `forbidden` | Signed in, but the role isn't allowed (e.g. a member editing shop details) |
-  | 404 | `not_found` | Not found **or not yours**. Other users' shop ids always return 404 |
-  | 409 | `conflict` | Duplicate name, email already registered, or an id that belongs to another shop |
+  | 404 | `not_found` / `not_registered` | Not found **or not yours** (other users' shop ids always return 404) / phone number not added by the admin |
+  | 409 | `conflict` | Duplicate name, or an id that belongs to another shop |
   | 422 | `validation` | Invalid input |
 
 - **Tenant isolation:** every `/api/shops/{shopId}/…` route first checks that
@@ -45,26 +45,28 @@ write is safe to repeat:
 
 | Method & path | Body | Response |
 |---|---|---|
-| `POST /auth/register` | `{email, password, name?, shopName?}` | `201 {user}` + cookie. If `shopName` is given, that first shop is created with the default categories and partners |
-| `POST /auth/login` | `{email, password}` | `200 {user}` + cookie |
+| `POST /auth/phone/check` | `{phone}` (E.164, e.g. `+919876543210`) | `204` if the number may sign in, else `404 not_registered`. The app calls this before asking Firebase for an SMS |
+| `POST /auth/firebase` | `{idToken}` (Firebase phone-auth ID token) | `200 {user}` + cookie. `401 invalid_token` if the token fails verification; `404 not_registered` if the verified number isn't in `users` |
 | `POST /auth/logout` | – | `204`, session deleted |
-| `POST /auth/forgot-password` | `{email}` | Always `204`. Emails a 1-hour, single-use link (or logs it if SMTP isn't configured) |
-| `POST /auth/reset-password` | `{token, password}` | `200 {user}` + new cookie. Signs out every other session |
-| `GET /auth/me` | – | `{user: {id, email, name, defaultShopId}}` |
+| `GET /auth/me` | – | `{user: {id, phone, name, defaultShopId}}` |
 
-Passwords must be 8–72 characters and are stored as bcrypt hashes. Session and
-reset tokens are 256-bit random values, and only their SHA-256 hashes are stored.
+There is no sign-up and there are no passwords: the admin adds users (with a
+phone) in the database. The ID token is verified with Google's public keys
+(RS256, `aud`/`iss` = the Firebase project, `sign_in_provider` = `phone`), and
+the sign-in must be less than 5 minutes old. Clearing a user's `phone` ends their
+sessions at once. Session tokens are 256-bit random values, and only their
+SHA-256 hashes are stored.
 
 ## Shops
 
 | Method & path | Notes |
 |---|---|
 | `GET /shops` | `{shops: [{id, name, address, timezone, role, isDefault, createdAt}]}` |
-| `POST /shops` | `{name, address?, timezone?, isDefault?}` → `201 {shop}`. Seeds categories (Shop Stock, Shop Utilities, Salaries, Advance) and partners (Falah, Kais, Hussain, Raees, Alkama) |
 | `GET /shops/{shopId}` | `{shop}` |
 | `PUT /shops/{shopId}` | Any of `{name, address, timezone}` (owner only) and `{isDefault}` (any member; this is a per-user preference) |
-| `DELETE /shops/{shopId}` | Owner only. Permanently deletes the shop and all of its records |
 
+Shops are created and deleted by the admin in SQL (`create_shop(owner_phone, name)`,
+see the README), not through the API.
 ## Cash & online
 
 Every figure is split by how it was paid. A day's revenue has a `cash` and an

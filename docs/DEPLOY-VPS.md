@@ -111,27 +111,15 @@ Set at least these values:
 ```ini
 POSTGRES_PASSWORD=<long random string>     # e.g. output of: openssl rand -hex 24
 DOMAIN=frozenshake.duckdns.org
-APP_URL=https://frozenshake.duckdns.org
 WEB_PORT=127.0.0.1:8080                    # keep nginx private; Caddy is the public door
 COOKIE_SECURE=true
 ```
 
-Password-reset email is optional. With Gmail (free):
-
-1. Turn on 2-Step Verification.
-2. Create an **App password** at <https://myaccount.google.com/apppasswords>.
-3. Add these lines:
-
-```ini
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=you@gmail.com
-SMTP_PASS=<16-character app password>
-SMTP_FROM=Frozen Shake <you@gmail.com>
-```
-
-If you leave `SMTP_HOST` empty, reset links are written to the API log instead.
-You can read them with `docker compose logs api | grep reset`.
+Sign-in is by phone and SMS code through Firebase. In the Firebase console,
+add your domain (e.g. `frozenshake.duckdns.org`) under **Authentication →
+Settings → Authorized domains**. The full Firebase checklist is in
+[DEPLOY.md, step 6](DEPLOY.md#6-phone-sign-in-firebase). Users and shops are
+added in the database (README → Users and shops).
 
 ## 7. Start it
 
