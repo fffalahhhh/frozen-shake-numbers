@@ -86,7 +86,6 @@ export default function History() {
   return (
     <>
       <PageHead
-        eyebrow="Your records"
         title="History"
         sub="Every day you’ve recorded. Open a day to see and edit all of its entries."
       />
@@ -209,9 +208,6 @@ export default function History() {
                   className="row histRow"
                   onClick={() => navigate(`/history/${d.date}`)}
                 >
-                  <span className="iconTile soft">
-                    <CalendarDays size={19} strokeWidth={1.7} />
-                  </span>
                   <span className="rowCopy">
                     <b>
                       {name}, {date}
@@ -231,7 +227,7 @@ export default function History() {
                   </span>
                   <span
                     className={
-                      "amount" + (toPaise(d.balance) >= 0 ? " pos" : "")
+                      "amount " + (toPaise(d.balance) >= 0 ? "pos" : "neg")
                     }
                   >
                     {inr(toPaise(d.balance))}
@@ -336,8 +332,8 @@ function ExpensesByDay({
             <div className="list">
               {list.map((e) => (
                 <button className="row" key={e.id} onClick={() => setEditing(e)}>
-                  <span className="iconTile soft">
-                    <ReceiptText size={19} strokeWidth={1.7} />
+                  <span className="iconTile" aria-hidden>
+                    🧾
                   </span>
                   <span className="rowCopy">
                     <b>
@@ -409,7 +405,7 @@ function CopyTextSheet({
   };
 
   return (
-    <Sheet open onClose={onClose} title="Copy revenue as text">
+    <Sheet open onClose={onClose} title="Copy revenue as text" icon="📋">
       <label className="field">
         <span>Date</span>
         <DateField
@@ -644,7 +640,7 @@ function ExportSheet({
   };
 
   return (
-    <Sheet ref={sheet} open onClose={onClose} title="Export PDF">
+    <Sheet ref={sheet} open onClose={onClose} title="Export PDF" icon="📄">
       <PeriodPicker
         mode={mode}
         setMode={setMode}

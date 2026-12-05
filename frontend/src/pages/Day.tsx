@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
-import { Banknote, ChevronLeft, ChevronRight, Forward, ReceiptText, Users } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ReceiptText, Users } from 'lucide-react'
 import { useFetch, type Category, type Expense, type Handover, type Partner, type Revenue, type Shop } from '../api'
 import { useSession } from '../session'
 import { applyOps, applyRevenueOps, overlayOps, useSync } from '../sync'
@@ -67,7 +67,7 @@ export default function Day() {
       {loading ? <Skeleton rows={1} /> : (
         <div className="list">
           <button className="row" onClick={() => setSheet({ type: 'revenue' })}>
-            <span className="iconTile"><Banknote size={20} strokeWidth={1.7} /></span>
+            <span className="iconTile" aria-hidden>💵</span>
             <span className="rowCopy">
               <b>Sales{revenue && <Status item={revenue} />}</b>
               <small>{revenue ? `Cash ${inr(part(revenue, 'cash'))} · Online ${inr(part(revenue, 'online'))}` : 'Not entered · tap to add'}</small>
@@ -87,7 +87,7 @@ export default function Day() {
           <div className="list">
             {expenses.map((e) => (
               <button className="row" key={e.id} onClick={() => setSheet({ type: 'expense', item: e })}>
-                <span className="iconTile soft"><ReceiptText size={19} strokeWidth={1.7} /></span>
+                <span className="iconTile" aria-hidden>🧾</span>
                 <span className="rowCopy"><b>{e.categoryName}<MethodTag item={e} /><Status item={e} /></b><small>{e.note || 'No note'}</small></span>
                 <span className="amount">−{inr(toPaise(e.amount))}</span>
               </button>
@@ -105,7 +105,7 @@ export default function Day() {
           <div className="list">
             {handovers.map((h) => (
               <button className="row" key={h.id} onClick={() => setSheet({ type: 'handover', item: h })}>
-                <span className="iconTile warm"><Forward size={19} strokeWidth={1.7} /></span>
+                <span className="iconTile" aria-hidden>🤝</span>
                 <span className="rowCopy"><b>{h.partnerName}<MethodTag item={h} /><Status item={h} /></b><small>{h.note || 'Cash handed over'}</small></span>
                 <span className="amount">−{inr(toPaise(h.amount))}</span>
               </button>

@@ -36,13 +36,13 @@ export default function Partners() {
 
   return (
     <>
-      <PageHead eyebrow="Cash given to owners" title="Partners" sub="Keep a clear record of money handed to each owner." />
+      <PageHead title="Partners" sub="Keep a clear record of money handed to each owner." />
 
       <button className="btn block big" onClick={() => setSheet({})}><Forward size={19} /> Record cash handover</button>
 
       <div className="sectionHead"><h2>Total handed over</h2></div>
       <div className="seg">
-        {([['all', 'All time'], ['month', 'This month'], ['30d', 'Last 30 days'], ['custom', 'Custom']] as const).map(([k, label]) => (
+        {([['all', 'All time'], ['month', 'Month'], ['30d', '30 days'], ['custom', 'Custom']] as const).map(([k, label]) => (
           <button key={k} className={preset === k ? 'on' : ''} onClick={() => setPreset(k)}>{label}</button>
         ))}
       </div>
@@ -79,7 +79,7 @@ export default function Partners() {
         <div className="list">
           {handovers.map((h) => (
             <button className="row" key={h.id} onClick={() => setSheet({ item: h })}>
-              <span className="iconTile warm"><Forward size={19} strokeWidth={1.7} /></span>
+              <span className="iconTile" aria-hidden>🤝</span>
               <span className="rowCopy">
                 <b>{h.partnerName}<MethodTag item={h} /><Status item={h} /></b>
                 <small>{fmtDate(h.date)}{h.note ? ` · ${h.note}` : ''}</small>

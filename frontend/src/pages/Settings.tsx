@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Check, Download, LogOut, Plus, Smartphone, Store, User } from 'lucide-react'
+import { Check, Download, LogOut, Plus, Smartphone } from 'lucide-react'
 import { api, ApiError, useFetch, type Category, type Partner, type Shop, type StaffMember } from '../api'
 import { useSession } from '../session'
 import { useSync } from '../sync'
@@ -21,7 +21,7 @@ export default function Settings() {
     api(`${base}/categories/${c.id}/salary`, 'PUT', { isSalary: !c.isSalary }).then(cats.reload, (e) => alert(errMsg(e)))
   return (
     <>
-      <PageHead eyebrow="Make it yours" title="Settings" sub="Shop details, expense categories, partners and staff." />
+      <PageHead title="Settings" sub="Shop details, expense categories, partners and staff." />
       <div className="settingsGrid">
         <div>
           <NamedList
@@ -104,7 +104,7 @@ function DueSheet({ item: cat, path, onSaved, onClose, title, noun, hint }: {
     save({ amount: amount.trim(), day })
   }
   return (
-    <Sheet ref={sheet} open onClose={onClose} title={`${cat.name} · ${title}`}>
+    <Sheet ref={sheet} open onClose={onClose} title={`${cat.name} · ${title}`} icon={noun === 'salary' ? '👤' : '📅'}>
       <form onSubmit={submit}>
         <label className="field">
           <span>Amount</span>
@@ -263,7 +263,7 @@ function Shops() {
       <div className="list">
         {shops.map((s) => (
           <button className="row" key={s.id} onClick={() => selectShop(s.id)} style={{ minHeight: 56 }}>
-            <span className="iconTile soft"><Store size={18} strokeWidth={1.7} /></span>
+            <span className="iconTile" aria-hidden>🏪</span>
             <span className="rowCopy"><b>{s.name}</b><small>{[s.isDefault && 'Default', s.role === 'owner' ? 'Owner' : 'Member'].filter(Boolean).join(' · ')}</small></span>
             {s.id === shop?.id && <span className="chip muted">Viewing</span>}
           </button>
@@ -293,6 +293,7 @@ function AppSection() {
         title: 'Sign out with unsynced changes?',
         message: `${queue.length} change${queue.length === 1 ? '' : 's'} on this device haven’t reached the server yet and will be lost if you sign out now.`,
         confirm: 'Sign out anyway',
+        icon: '⚠️',
       })
       if (!ok) return
     }
@@ -303,7 +304,7 @@ function AppSection() {
     <section>
       <div className="sectionHead"><h2>App</h2></div>
       {!standalone && (canInstall ? (
-        <button className="btn secondary block" onClick={install}><Download size={18} /> Install Shaky app</button>
+        <button className="btn block" onClick={install}><Download size={18} /> Install Shaky app</button>
       ) : isIOS() ? (
         <div className="note" style={{ marginTop: 0 }}><Smartphone size={20} /><span>To install on iPhone or iPad: tap the Share button in Safari, then “Add to Home Screen”.</span></div>
       ) : null)}
@@ -313,7 +314,7 @@ function AppSection() {
       </div>
       <div className="list mt">
         <div className="row">
-          <span className="iconTile soft"><User size={18} strokeWidth={1.7} /></span>
+          <span className="avatar" aria-hidden>{(user?.name || '?').charAt(0).toUpperCase()}</span>
           <span className="rowCopy"><b>{user?.name || 'Signed in'}</b><small>{user?.phone}</small></span>
           <button className="pill" onClick={signOut}><LogOut size={14} style={{ verticalAlign: -2 }} /> Sign out</button>
         </div>
