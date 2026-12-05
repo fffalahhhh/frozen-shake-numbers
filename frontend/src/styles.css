@@ -1,4 +1,4 @@
-/* Frozen Shake design system — tokens from design-system.html */
+/* Shaky design system tokens */
 :root {
   color-scheme: light;
   --bg: #f7f8f4;
@@ -250,6 +250,7 @@ h1, h2, h3 { margin: 0; line-height: 1.2; }
 .btn.dangerSolid { background: var(--danger); color: #fff; }
 .btn:disabled { opacity: .55; cursor: default; }
 .pill { background: var(--soft); color: var(--primary); border: 0; padding: 7px 11px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.pill.on { background: var(--primary); color: var(--on-primary); }
 .pill.danger { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
 
 .field { display: block; margin-bottom: 14px; }

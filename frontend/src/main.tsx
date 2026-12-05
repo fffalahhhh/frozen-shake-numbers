@@ -18,14 +18,14 @@ import { Login, NoShop } from './pages/Auth'
 
 function App() {
   const { user, shops, ready, bootError, retryBoot } = useSession()
-  if (!ready) return <div className="authWrap"><img src="/icons/icon-192.png" alt="Loading Frozen Shake" width={64} height={64} style={{ borderRadius: 19 }} /></div>
+  if (!ready) return <div className="authWrap"><img src="/icons/icon-192.png" alt="Loading Shaky" width={64} height={64} style={{ borderRadius: 19 }} /></div>
   if (bootError && !user) {
     return (
       <div className="authWrap">
         <div className="authCard center">
           <div className="empty">
             <span className="iconTile"><CloudOff size={21} /></span>
-            <b>{bootError.status === 0 ? 'You’re offline' : 'Can’t reach Frozen Shake'}</b>
+            <b>{bootError.status === 0 ? 'You’re offline' : 'Can’t reach Shaky'}</b>
             <small>{bootError.status === 0 ? 'Connect once to sign in. After that, the app works offline on this device.' : bootError.message}</small>
             <button className="btn mt" onClick={retryBoot}>Try again</button>
           </div>

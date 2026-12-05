@@ -364,7 +364,7 @@ func (st *statement) layout(pages int) *doc {
 	d.SetMargins(margin, margin, margin)
 	d.SetAutoPageBreak(true, pageH-bottom) // a safety net; need() breaks first
 	d.SetTitle(st.shop+" statement · "+st.period, true)
-	d.SetCreator("Frozen Shake Cash Tracker", true)
+	d.SetCreator("Shaky", true)
 	d.SetHeaderFunc(func() {
 		if d.PageNo() == 1 {
 			return

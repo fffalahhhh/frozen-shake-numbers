@@ -1,4 +1,4 @@
-// Frozen Shake service worker.
+// Shaky service worker.
 // - App shell (index.html + hashed /assets/*) is precached so the app opens offline.
 // - API GETs are network-first with a cache fallback, so previously loaded
 //   records stay viewable offline. Writes are never cached: the page queues

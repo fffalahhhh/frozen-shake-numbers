@@ -17,6 +17,8 @@ export default function Settings() {
   const staff = useFetch<{ staff: StaffMember[] }>(`${base}/staff`)
   const [due, setDue] = useState<Category | null>(null)
   const [salary, setSalary] = useState<StaffMember | null>(null)
+  const toggleSalary = (c: Category) =>
+    api(`${base}/categories/${c.id}/salary`, 'PUT', { isSalary: !c.isSalary }).then(cats.reload, (e) => alert(errMsg(e)))
   return (
     <>
       <PageHead eyebrow="Make it yours" title="Settings" sub="Shop details, expense categories, partners and staff." />
@@ -26,10 +28,19 @@ export default function Settings() {
             title="Categories" addLabel="Add a category" placeholder="For example, packaging"
             items={cats.data?.categories} path={`${base}/categories`} reload={cats.reload}
             sub={(c) => {
-              const { dueAmount, dueDay, isDefault } = c as Category
-              return dueAmount ? `${inr(toPaise(dueAmount))} due on day ${dueDay} monthly` : isDefault ? 'Default category' : 'Custom category'
+              const { dueAmount, dueDay, isDefault, isSalary } = c as Category
+              const base = dueAmount ? `${inr(toPaise(dueAmount))} due on day ${dueDay} monthly` : isDefault ? 'Default category' : 'Custom category'
+              return isSalary ? `${base} · Counts as salary` : base
             }}
-            extra={(c) => c.active && <button className="pill" onClick={() => setDue(c as Category)}>Due</button>}
+            extra={(c) => c.active && (
+              <>
+                <button className={`pill${(c as Category).isSalary ? ' on' : ''}`} aria-pressed={(c as Category).isSalary}
+                  title="Expenses here count as staff salaries" onClick={() => toggleSalary(c as Category)}>
+                  {(c as Category).isSalary ? <><Check size={12} style={{ verticalAlign: -1 }} /> Salary</> : 'Salary'}
+                </button>
+                <button className="pill" onClick={() => setDue(c as Category)}>Due</button>
+              </>
+            )}
             hideLabel="Hide" showLabel="Show" hiddenTitle="Hidden categories"
             hideNote="Hidden categories stay on past expenses but can’t be picked for new ones."
           />
@@ -64,7 +75,7 @@ export default function Settings() {
       )}
       {salary && (
         <DueSheet item={salary} path={`${base}/staff/${salary.id}/salary`} onSaved={staff.reload} onClose={() => setSalary(null)}
-          title="salary" noun="salary" hint={`Shows on Home until a Salaries expense noting ${salary.name} is added that month.`} />
+          title="salary" noun="salary" hint={`Shows on Home until an expense in a salary category noting ${salary.name} is added that month.`} />
       )}
     </>
   )
@@ -292,7 +303,7 @@ function AppSection() {
     <section>
       <div className="sectionHead"><h2>App</h2></div>
       {!standalone && (canInstall ? (
-        <button className="btn secondary block" onClick={install}><Download size={18} /> Install Frozen Shake app</button>
+        <button className="btn secondary block" onClick={install}><Download size={18} /> Install Shaky app</button>
       ) : isIOS() ? (
         <div className="note" style={{ marginTop: 0 }}><Smartphone size={20} /><span>To install on iPhone or iPad: tap the Share button in Safari, then “Add to Home Screen”.</span></div>
       ) : null)}

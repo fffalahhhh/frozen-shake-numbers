@@ -90,7 +90,7 @@ export default function Layout() {
       <aside className="sidebar">
         <div className="brand">
           <img src="/icons/icon-192.png" alt="" />
-          <span>Frozen Shake<small>Cash tracker</small></span>
+          <span>Shaky<small>Daily cash book</small></span>
         </div>
         <ShopPicker />
         <Nav className="sideNav" />

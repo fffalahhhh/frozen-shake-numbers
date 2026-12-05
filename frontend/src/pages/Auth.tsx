@@ -7,7 +7,7 @@ function AuthCard({ eyebrow, title, sub, children }: { eyebrow: string; title: s
   return (
     <div className="authWrap">
       <div className="authCard">
-        <img className="logo" src="/icons/icon-192.png" alt="Frozen Shake" />
+        <img className="logo" src="/icons/icon-192.png" alt="Shaky" />
         <div className="eyebrow">{eyebrow}</div>
         <h1>{title}</h1>
         <p className="sub">{sub}</p>
@@ -78,7 +78,7 @@ export function Login() {
   })
 
   return (
-    <AuthCard eyebrow="Frozen Shake" title="Welcome back" sub={confirm ? `Enter the 6-digit code sent to ${e164}.` : 'Sign in with your mobile number.'}>
+    <AuthCard eyebrow="Shaky" title="Welcome back" sub={confirm ? `Enter the 6-digit code sent to ${e164}.` : 'Sign in with your mobile number.'}>
       {!confirm ? (
         <form onSubmit={send.onSubmit}>
           <label className="field">

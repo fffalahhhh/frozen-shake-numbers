@@ -277,7 +277,7 @@ func TestCashInHand(t *testing.T) {
 	c.must(204, "DELETE", base+"/categories/"+cat, nil)
 	items := c.must(200, "GET", base+"/expenses?from="+day+"&to="+day, nil)["items"].([]any)
 	for _, it := range items {
-		if it.(map[string]any)["categoryName"] != "Shop Stock" {
+		if it.(map[string]any)["categoryName"] != "Stock" {
 			t.Errorf("snapshot lost: %v", it)
 		}
 	}
@@ -496,4 +496,103 @@ func TestExportPDF(t *testing.T) {
 	}
 	c.must(422, "GET", base+"/export.pdf?to=2026-10-31&sections=staff", nil)
 	c.must(422, "GET", base+"/export.pdf?from=2026-10-31&to=2026-10-01", nil)
+}
+
+func TestCategorySalary(t *testing.T) {
+	srv := newTestServer(t)
+	c := newClient(t, srv)
+	shop, _, _ := c.signup("cats")
+	base := "/api/shops/" + shop
+	cats := func() map[string]map[string]any {
+		out := map[string]map[string]any{}
+		for _, x := range c.must(200, "GET", base+"/categories", nil)["categories"].([]any) {
+			out[x.(map[string]any)["name"].(string)] = x.(map[string]any)
+		}
+		return out
+	}
+	got := cats()
+	for name, salary := range map[string]bool{"Stock": false, "Rent": false, "Utilities": false, "Salaries": true} {
+		if got[name] == nil || got[name]["isSalary"] != salary {
+			t.Errorf("default %q = %v, want isSalary %v", name, got[name], salary)
+		}
+	}
+	stock := got["Stock"]["id"].(string)
+	c.must(204, "PUT", base+"/categories/"+stock+"/salary", map[string]any{"isSalary": true})
+	if cats()["Stock"]["isSalary"] != true {
+		t.Error("isSalary not saved")
+	}
+	c.must(204, "PUT", base+"/categories/"+stock+"/salary", map[string]any{"isSalary": false})
+	if cats()["Stock"]["isSalary"] != false {
+		t.Error("isSalary not cleared")
+	}
+
+	bob := newClient(t, srv)
+	bShop, _, _ := bob.signup("bob-cats")
+	bob.must(404, "PUT", "/api/shops/"+bShop+"/categories/"+stock+"/salary", map[string]any{"isSalary": true})
+	bob.must(404, "PUT", base+"/categories/"+stock+"/salary", map[string]any{"isSalary": true})
+}
+
+func TestLimiter(t *testing.T) {
+	var l limiter
+	t0 := time.Now()
+	for i := 0; i < perMinute; i++ {
+		if !l.allow("a", t0) {
+			t.Fatalf("call %d refused", i+1)
+		}
+	}
+	if l.allow("a", t0) {
+		t.Fatal("over the per-minute limit")
+	}
+	if !l.allow("b", t0) {
+		t.Fatal("another client was limited")
+	}
+	// Spread over the hour: allowed until the hourly cap.
+	n := perMinute
+	for m := 1; n < perHour; m++ {
+		for i := 0; i < perMinute && n < perHour; i++ {
+			if !l.allow("a", t0.Add(time.Duration(m)*time.Minute)) {
+				t.Fatalf("call %d refused", n+1)
+			}
+			n++
+		}
+	}
+	if l.allow("a", t0.Add(30*time.Minute)) {
+		t.Fatal("over the hourly limit")
+	}
+	if !l.allow("a", t0.Add(61*time.Minute)) {
+		t.Fatal("not allowed again after an hour")
+	}
+}
+
+func TestPhoneCheckRateLimit(t *testing.T) {
+	srv := newTestServer(t)
+	check := func(xff string) int {
+		t.Helper()
+		req, _ := http.NewRequest("POST", srv.URL+"/api/auth/phone/check", strings.NewReader(`{"phone":"+919999999999"}`))
+		req.Header.Set("Content-Type", "application/json")
+		if xff != "" {
+			req.Header.Set("X-Forwarded-For", xff)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	for i := 0; i < perMinute; i++ {
+		if got := check("203.0.113.7"); got != 404 {
+			t.Fatalf("call %d = %d, want 404", i+1, got)
+		}
+	}
+	if got := check("203.0.113.7"); got != 429 {
+		t.Fatalf("over limit = %d, want 429", got)
+	}
+	// A forged first entry doesn't get around it: the proxy-added last one counts.
+	if got := check("1.2.3.4, 203.0.113.7"); got != 429 {
+		t.Fatalf("forged prefix = %d, want 429", got)
+	}
+	if got := check("198.51.100.9"); got != 404 {
+		t.Fatalf("other client = %d, want 404", got)
+	}
 }

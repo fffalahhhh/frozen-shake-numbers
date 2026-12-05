@@ -56,13 +56,14 @@ export default function Home() {
   const cash = allRevenue - allExpenses - allHandovers
 
   // A monthly due is paid once any expense in its category is dated this month;
-  // a salary once a Salaries expense notes the staff member's name.
+  // a salary once an expense in a salary category notes the staff member's name.
   const monthItems = applyOps(monthExp.data?.items ?? [], overlayOps(shop.id, 'expense', monthExp.loadedAt),
     (e) => e.date >= monthStart && e.date <= monthEnd)
   const paid = new Set(monthItems.map((e) => e.categoryId))
-  const salaries = cats.data?.categories.find((c) => c.active && /salar/i.test(c.name))
+  const salaryCats = new Set(cats.data?.categories.filter((c) => c.isSalary).map((c) => c.id))
+  const salaries = cats.data?.categories.find((c) => c.active && c.isSalary) // where "Pay" files a salary
   // ponytail: name match in the note, so "Ali" is also paid by "Alisha"; link expenses to staff if that bites.
-  const salaryPaid = (s: StaffMember) => monthItems.some((e) => e.categoryId === salaries?.id && e.note.toLowerCase().includes(s.name.toLowerCase()))
+  const salaryPaid = (s: StaffMember) => monthItems.some((e) => salaryCats.has(e.categoryId) && e.note.toLowerCase().includes(s.name.toLowerCase()))
   const ignore = async (d: { name: string; ignorePath: string }) => {
     if (!await confirm({ title: `Ignore ${d.name}?`, message: 'It won’t show on Home again until next month, on any device.', confirm: 'Ignore this month' })) return
     try {
