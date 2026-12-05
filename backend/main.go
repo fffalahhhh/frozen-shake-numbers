@@ -34,10 +34,11 @@ type config struct {
 }
 
 type app struct {
-	db     *pgxpool.Pool
-	cfg    config
-	sheets *sheetSync                                               // nil when the Sheets mirror isn't configured
-	fbKeys func(context.Context) (map[string]*rsa.PublicKey, error) // nil = firebaseKeys; tests swap it
+	db         *pgxpool.Pool
+	cfg        config
+	sheets     *sheetSync                                               // nil when the Sheets mirror isn't configured
+	fbKeys     func(context.Context) (map[string]*rsa.PublicKey, error) // nil = firebaseKeys; tests swap it
+	phoneLimit limiter                                                  // /auth/phone/check calls per client IP
 }
 
 func env(key, def string) string {
@@ -164,6 +165,7 @@ func (a *app) routes() http.Handler {
 	m.Handle("DELETE /api/shops/{shopId}/categories/{id}", a.shop(roleMember, a.deactivateNamed("expense_categories")))
 	m.Handle("PUT /api/shops/{shopId}/categories/{id}/due", a.shop(roleMember, a.putDue("expense_categories")))
 	m.Handle("PUT /api/shops/{shopId}/categories/{id}/due/ignore", a.shop(roleMember, a.ignoreDue("expense_categories")))
+	m.Handle("PUT /api/shops/{shopId}/categories/{id}/salary", a.shop(roleMember, a.putCategorySalary))
 
 	m.Handle("GET /api/shops/{shopId}/staff", a.shop(roleMember, a.listStaff))
 	m.Handle("POST /api/shops/{shopId}/staff", a.shop(roleMember, a.createNamed("staff", "Staff name")))

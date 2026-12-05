@@ -25,10 +25,12 @@ func TestSheetWorkbook(t *testing.T) {
 	base := "/api/shops/" + shop
 	var salaries string
 	for _, x := range c.must(200, "GET", base+"/categories", nil)["categories"].([]any) {
-		if x.(map[string]any)["name"] == "Salaries" {
+		if x.(map[string]any)["isSalary"] == true {
 			salaries = x.(map[string]any)["id"].(string)
 		}
 	}
+	// Salaries are found by the "counts as salary" setting, not by the name.
+	c.must(200, "PUT", base+"/categories/"+salaries, map[string]any{"name": "Staff pay"})
 	c.must(201, "POST", base+"/staff", map[string]any{"name": "Ali"})
 	c.must(200, "PUT", base+"/revenue/2026-10-02", map[string]any{"cash": "5000", "online": "2500"})
 	c.must(200, "PUT", base+"/revenue/2026-11-01", map[string]any{"cash": "1000"})

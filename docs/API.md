@@ -1,4 +1,4 @@
-# Frozen Shake Cash Tracker — REST API
+# Shaky — REST API
 
 Base path: `/api`. All bodies are JSON. Authentication is an HttpOnly session
 cookie (`fs_session`, SameSite=Lax) set by `POST /auth/firebase`.
@@ -45,7 +45,7 @@ write is safe to repeat:
 
 | Method & path | Body | Response |
 |---|---|---|
-| `POST /auth/phone/check` | `{phone}` (E.164, e.g. `+919876543210`) | `204` if the number may sign in, else `404 not_registered`. The app calls this before asking Firebase for an SMS |
+| `POST /auth/phone/check` | `{phone}` (E.164, e.g. `+919876543210`) | `204` if the number may sign in, else `404 not_registered`. The app calls this before asking Firebase for an SMS. Limited to 5 calls a minute and 20 an hour per client IP (`429 rate_limited`) |
 | `POST /auth/firebase` | `{idToken}` (Firebase phone-auth ID token) | `200 {user}` + cookie. `401 invalid_token` if the token fails verification; `404 not_registered` if the verified number isn't in `users` |
 | `POST /auth/logout` | – | `204`, session deleted |
 | `GET /auth/me` | – | `{user: {id, phone, name, defaultShopId}}` |
@@ -127,11 +127,12 @@ historical records keep a valid reference.
 
 | Method & path | Notes |
 |---|---|
-| `GET /shops/{shopId}/categories` | `{categories: [{id, name, isDefault, active, dueAmount, dueDay, dueIgnored}]}` |
+| `GET /shops/{shopId}/categories` | `{categories: [{id, name, isDefault, active, isSalary, dueAmount, dueDay, dueIgnored}]}` |
 | `POST /shops/{shopId}/categories` | `{name}`. Names are unique per shop, ignoring case |
 | `PUT /shops/{shopId}/categories/{id}` | `{name?, active?}`: rename, hide or show |
 | `DELETE /shops/{shopId}/categories/{id}` | Hide (`active=false`) |
 | `PUT /shops/{shopId}/categories/{id}/due` | `{amount, day}` sets a monthly due (rent, bills); `{amount: null}` clears it. A due counts as paid once an expense in that category is dated in the current month |
+| `PUT /shops/{shopId}/categories/{id}/salary` | `{isSalary}`: whether expenses in this category are staff salaries (Home salary reminders, Sheets "Salaries"). New shops' "Salaries" category starts marked |
 | `PUT /shops/{shopId}/categories/{id}/due/ignore` | `{month: "YYYY-MM-DD"}` hides the due on Home for that month (stored as `dueIgnored`, the month's first day); `{month: null}` un-hides it |
 | `GET /shops/{shopId}/partners?from=&to=` | `{partners: [{id, name, active, totalHandedOver, handoverCount}]}`. The totals respect the date range |
 | `POST /shops/{shopId}/partners` | `{name}` |

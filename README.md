@@ -1,6 +1,6 @@
-# Frozen Shake Cash Tracker
+# Shaky
 
-A daily cash book for running several milkshake shops. For each shop you record
+The daily cash book for shake & juice shops. For each shop you record
 one revenue total per day, the day's expenses, and cash handed to partners. The
 app shows **cash in hand = revenue − expenses − handovers**.
 
@@ -41,12 +41,12 @@ INSERT INTO users (phone, name) VALUES ('+919876543210', 'Asim');
 
 -- Create a shop owned by that user (adds the default expense categories;
 -- partners are added in the app)
-SELECT create_shop('+919876543210', 'Frozen Shake MG Road');
+SELECT create_shop('+919876543210', 'Juice Corner MG Road');
 
 -- Give another user access to a shop
 INSERT INTO shop_members (shop_id, user_id, role)
 SELECT s.id, u.id, 'member' FROM shops s, users u
-WHERE s.name = 'Frozen Shake MG Road' AND u.phone = '+919812345678';
+WHERE s.name = 'Juice Corner MG Road' AND u.phone = '+919812345678';
 
 -- Revoke access
 DELETE FROM shop_members WHERE user_id = '…' AND shop_id = '…'; -- one shop

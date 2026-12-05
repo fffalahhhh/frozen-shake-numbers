@@ -1,13 +1,13 @@
 {
-  "name": "Frozen Shake Cash Tracker",
-  "short_name": "Frozen Shake",
-  "description": "Daily cash book for Frozen Shake shops: revenue, expenses and partner handovers.",
+  "name": "Shaky",
+  "short_name": "Shaky",
+  "description": "The daily cash book for shake & juice shops. Revenue, expenses, staff and partner handovers.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#f7f8f4",
+  "background_color": "#f7dfbd",
   "theme_color": "#315b3e",
   "categories": ["finance", "business", "productivity"],
   "icons": [

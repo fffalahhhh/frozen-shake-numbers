@@ -135,10 +135,9 @@ func heads(names ...string) []any {
 	return row
 }
 
-// salaryCats: expenses in a category whose name contains "salar" are salaries,
-// as on the Today screen (which only looks at the first active one; here a
-// hidden or second Salaries category still counts, so history doesn't vanish).
-const salaryCats = `(SELECT id FROM expense_categories WHERE shop_id = $1 AND name ~* 'salar')`
+// salaryCats: expenses in categories marked "counts as salary" are salaries,
+// as on the Today screen. Hidden ones still count, so history doesn't vanish.
+const salaryCats = `(SELECT id FROM expense_categories WHERE shop_id = $1 AND is_salary)`
 
 // enteredBy joins users as u: the user's name, or their phone if they have none.
 const enteredBy = `COALESCE(NULLIF(u.name, ''), u.phone, '')`
@@ -521,7 +520,7 @@ func (s *sheetSync) write(ctx context.Context, spreadsheet string, tabs []tab) e
 			map[string]any{"addSheet": map[string]any{"properties": map[string]any{"sheetId": ids[t.name], "title": t.name, "index": i}}},
 			map[string]any{"addProtectedRange": map[string]any{"protectedRange": map[string]any{
 				"range": map[string]any{"sheetId": ids[t.name]}, "warningOnly": true,
-				"description": "Filled by the Frozen Shake app; changes here are overwritten on the next sync.",
+				"description": "Filled by the Shaky app; changes here are overwritten on the next sync.",
 			}}})
 	}
 	for _, t := range tabs {

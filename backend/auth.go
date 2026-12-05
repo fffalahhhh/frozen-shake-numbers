@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -90,7 +91,11 @@ var errNotRegistered = &apiError{http.StatusNotFound, "not_registered", "This nu
 
 // phoneCheck runs before the app asks Firebase for an SMS, so we don't pay for
 // codes that can never sign in. The real allowlist check is in firebaseLogin.
+// It is rate limited per client so it can't be used to list registered numbers.
 func (a *app) phoneCheck(w http.ResponseWriter, r *http.Request) error {
+	if !a.phoneLimit.allow(clientIP(r), time.Now()) {
+		return &apiError{http.StatusTooManyRequests, "rate_limited", "Too many attempts. Please try again in a few minutes."}
+	}
 	var in struct{ Phone string }
 	if err := decode(w, r, &in); err != nil {
 		return err
@@ -104,6 +109,70 @@ func (a *app) phoneCheck(w http.ResponseWriter, r *http.Request) error {
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+// limiter allows a few calls per key per minute and per hour.
+// ponytail: in memory, per process; move it to the database if the API ever runs on more than one instance.
+type limiter struct {
+	mu   sync.Mutex
+	hits map[string][]time.Time
+}
+
+const (
+	perMinute = 5
+	perHour   = 20
+)
+
+func (l *limiter) allow(key string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.hits == nil {
+		l.hits = map[string][]time.Time{}
+	}
+	if len(l.hits) > 10000 { // forget idle clients so the map can't grow forever
+		for k, v := range l.hits {
+			if len(v) == 0 || now.Sub(v[len(v)-1]) >= time.Hour {
+				delete(l.hits, k)
+			}
+		}
+	}
+	var hour []time.Time
+	minute := 0
+	for _, t := range l.hits[key] {
+		if now.Sub(t) < time.Hour {
+			hour = append(hour, t)
+			if now.Sub(t) < time.Minute {
+				minute++
+			}
+		}
+	}
+	ok := minute < perMinute && len(hour) < perHour
+	if ok {
+		hour = append(hour, now)
+	}
+	l.hits[key] = hour
+	return ok
+}
+
+// clientIP is the caller's address as seen by the nearest proxy: the last
+// X-Forwarded-For entry (Render appends the caller's IP; on the VPS, Caddy sets
+// it and nginx passes it through), else the TCP peer. Earlier entries come from
+// the client and can be forged, so they're ignored.
+func clientIP(r *http.Request) string {
+	if xff := r.Header.Values("X-Forwarded-For"); len(xff) > 0 {
+		last := xff[len(xff)-1]
+		if i := strings.LastIndex(last, ","); i >= 0 {
+			last = last[i+1:]
+		}
+		if ip := strings.TrimSpace(last); ip != "" {
+			return ip
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
 
 // firebaseLogin exchanges a Firebase phone-auth ID token for our own session.

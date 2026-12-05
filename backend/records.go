@@ -411,7 +411,7 @@ func (a *app) deleteCount(w http.ResponseWriter, r *http.Request, sc shopCtx) er
 
 func (a *app) listCategories(w http.ResponseWriter, r *http.Request, sc shopCtx) error {
 	rows, err := a.db.Query(r.Context(), `
-		SELECT id, name, is_default, active, due_amount::text, due_day, due_ignored::text FROM expense_categories
+		SELECT id, name, is_default, active, is_salary, due_amount::text, due_day, due_ignored::text FROM expense_categories
 		WHERE shop_id = $1 ORDER BY sort_order, created_at`, sc.ID)
 	if err != nil {
 		return err
@@ -421,6 +421,7 @@ func (a *app) listCategories(w http.ResponseWriter, r *http.Request, sc shopCtx)
 		Name       string  `json:"name"`
 		IsDefault  bool    `json:"isDefault"`
 		Active     bool    `json:"active"`
+		IsSalary   bool    `json:"isSalary"`
 		DueAmount  *string `json:"dueAmount"`
 		DueDay     *int32  `json:"dueDay"`
 		DueIgnored *string `json:"dueIgnored"`
@@ -430,6 +431,28 @@ func (a *app) listCategories(w http.ResponseWriter, r *http.Request, sc shopCtx)
 		return err
 	}
 	return writeJSON(w, http.StatusOK, map[string]any{"categories": out})
+}
+
+// putCategorySalary marks whether a category's expenses are staff salaries
+// ({isSalary}), for the Home salary reminders and the Sheets mirror.
+func (a *app) putCategorySalary(w http.ResponseWriter, r *http.Request, sc shopCtx) error {
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
+	}
+	var in struct{ IsSalary bool }
+	if err := decode(w, r, &in); err != nil {
+		return err
+	}
+	tag, err := a.db.Exec(r.Context(), `UPDATE expense_categories SET is_salary = $3 WHERE id = $1 AND shop_id = $2`, id, sc.ID, in.IsSalary)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errNotFound
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 // putDue sets a category's monthly due or a staff member's salary ({amount, day}),
