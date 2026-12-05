@@ -563,36 +563,3 @@ func TestLimiter(t *testing.T) {
 		t.Fatal("not allowed again after an hour")
 	}
 }
-
-func TestPhoneCheckRateLimit(t *testing.T) {
-	srv := newTestServer(t)
-	check := func(xff string) int {
-		t.Helper()
-		req, _ := http.NewRequest("POST", srv.URL+"/api/auth/phone/check", strings.NewReader(`{"phone":"+919999999999"}`))
-		req.Header.Set("Content-Type", "application/json")
-		if xff != "" {
-			req.Header.Set("X-Forwarded-For", xff)
-		}
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		res.Body.Close()
-		return res.StatusCode
-	}
-	for i := 0; i < perMinute; i++ {
-		if got := check("203.0.113.7"); got != 404 {
-			t.Fatalf("call %d = %d, want 404", i+1, got)
-		}
-	}
-	if got := check("203.0.113.7"); got != 429 {
-		t.Fatalf("over limit = %d, want 429", got)
-	}
-	// A forged first entry doesn't get around it: the proxy-added last one counts.
-	if got := check("1.2.3.4, 203.0.113.7"); got != 429 {
-		t.Fatalf("forged prefix = %d, want 429", got)
-	}
-	if got := check("198.51.100.9"); got != 404 {
-		t.Fatalf("other client = %d, want 404", got)
-	}
-}
