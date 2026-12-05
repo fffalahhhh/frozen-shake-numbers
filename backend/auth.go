@@ -91,11 +91,9 @@ var errNotRegistered = &apiError{http.StatusNotFound, "not_registered", "This nu
 
 // phoneCheck runs before the app asks Firebase for an SMS, so we don't pay for
 // codes that can never sign in. The real allowlist check is in firebaseLogin.
-// It is rate limited per client so it can't be used to list registered numbers.
+// TODO: rate limit per client once we know which header carries the real IP on
+// Render (the last X-Forwarded-For entry is a shared, rotating proxy address there).
 func (a *app) phoneCheck(w http.ResponseWriter, r *http.Request) error {
-	if !a.phoneLimit.allow(clientIP(r), time.Now()) {
-		return &apiError{http.StatusTooManyRequests, "rate_limited", "Too many attempts. Please try again in a few minutes."}
-	}
 	var in struct{ Phone string }
 	if err := decode(w, r, &in); err != nil {
 		return err
@@ -173,6 +171,20 @@ func clientIP(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// debugIP shows the caller's own forwarding headers, to find which one holds
+// the real client IP behind Render's proxy. Temporary: remove with the fix.
+func debugIP(w http.ResponseWriter, r *http.Request) error {
+	return writeJSON(w, http.StatusOK, map[string]any{
+		"remoteAddr":     r.RemoteAddr,
+		"xForwardedFor":  r.Header.Values("X-Forwarded-For"),
+		"cfConnectingIp": r.Header.Get("CF-Connecting-IP"),
+		"trueClientIp":   r.Header.Get("True-Client-IP"),
+		"xRealIp":        r.Header.Get("X-Real-IP"),
+		"forwarded":      r.Header.Get("Forwarded"),
+		"cfRay":          r.Header.Get("CF-Ray"),
+	})
 }
 
 // firebaseLogin exchanges a Firebase phone-auth ID token for our own session.

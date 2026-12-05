@@ -45,7 +45,7 @@ write is safe to repeat:
 
 | Method & path | Body | Response |
 |---|---|---|
-| `POST /auth/phone/check` | `{phone}` (E.164, e.g. `+919876543210`) | `204` if the number may sign in, else `404 not_registered`. The app calls this before asking Firebase for an SMS. Limited to 5 calls a minute and 20 an hour per client IP (`429 rate_limited`) |
+| `POST /auth/phone/check` | `{phone}` (E.164, e.g. `+919876543210`) | `204` if the number may sign in, else `404 not_registered`. The app calls this before asking Firebase for an SMS. |
 | `POST /auth/firebase` | `{idToken}` (Firebase phone-auth ID token) | `200 {user}` + cookie. `401 invalid_token` if the token fails verification; `404 not_registered` if the verified number isn't in `users` |
 | `POST /auth/logout` | – | `204`, session deleted |
 | `GET /auth/me` | – | `{user: {id, phone, name, defaultShopId}}` |

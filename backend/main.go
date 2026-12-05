@@ -144,6 +144,7 @@ func (a *app) routes() http.Handler {
 
 	m.Handle("POST /api/auth/phone/check", h(a.phoneCheck))
 	m.Handle("POST /api/auth/firebase", h(a.firebaseLogin))
+	m.Handle("GET /api/debug/ip", h(debugIP)) // temporary
 	m.Handle("POST /api/auth/logout", h(a.logout))
 	m.Handle("GET /api/auth/me", a.authed(a.me))
 
