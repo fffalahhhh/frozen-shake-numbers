@@ -38,7 +38,7 @@ export function RevenueSheet({ shop, date: initial, onClose }: { shop: Shop; dat
   }
   const type = (set: (v: string) => void) => (v: string) => { setTyped(true); set(v) }
   return (
-    <Sheet ref={sheet} open onClose={onClose} title="Daily revenue">
+    <Sheet ref={sheet} open onClose={onClose} title="Daily revenue" icon="💵">
       <form onSubmit={submit}>
         <div className="splitRow">
           <label className="field">
@@ -50,7 +50,7 @@ export function RevenueSheet({ shop, date: initial, onClose }: { shop: Shop; dat
             <MoneyInput value={online} onChange={type(setOnline)} required={false} label="Online sales in rupees" />
           </label>
         </div>
-        <p className="hint">Total {inr(total)}</p>
+        <div className="sumBar"><span>Total for the day</span><b>{inr(total)}</b></div>
         <label className="field">
           <span>Date</span>
           <DateField value={date} max={today} onChange={setDate} />
@@ -117,7 +117,7 @@ export function TxnSheet(props: TxnProps) {
 
   const title = kind === 'expense' ? (item ? 'Edit expense' : 'Add expense') : item ? 'Edit handover' : 'Hand over cash'
   return (
-    <Sheet ref={sheet} open onClose={onClose} title={title}>
+    <Sheet ref={sheet} open onClose={onClose} title={title} icon={kind === 'expense' ? (item ? '🧾' : '💸') : '🤝'}>
       <form onSubmit={submit}>
         <label className="field">
           <span>Amount</span>
@@ -127,14 +127,15 @@ export function TxnSheet(props: TxnProps) {
           <span>Paid by</span>
           <MethodSeg value={method} onChange={setMethod} />
         </div>
-        <label className="field">
+        <div className="field" role="group" aria-label={label}>
           <span>{label}</span>
-          <select className="select" value={refId} onChange={(e) => setRefId(e.target.value)} required>
-            {kind === 'handover' && <option value="">Choose a partner…</option>}
-            {choices.map((c) => <option key={c.id} value={c.id}>{c.name}{c.active ? '' : ' (inactive)'}</option>)}
-          </select>
+          <div className="chips">
+            {choices.map((c) => (
+              <button key={c.id} type="button" aria-pressed={refId === c.id} onClick={() => setRefId(c.id)}>{c.name}{c.active ? '' : ' (inactive)'}</button>
+            ))}
+          </div>
           {kind === 'handover' && choices.length === 0 && <p className="hint">No partners yet. Add them in Settings first.</p>}
-        </label>
+        </div>
         <label className="field">
           <span>Note <small style={{ color: 'var(--muted)', fontWeight: 400 }}>(optional)</small></span>
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500}
@@ -196,7 +197,7 @@ export function CountSheet({ shop, item, expected: now, onClose }: { shop: Shop;
   }
 
   return (
-    <Sheet ref={sheet} open onClose={onClose} title={item ? 'Edit cash count' : 'Count cash'}>
+    <Sheet ref={sheet} open onClose={onClose} title={item ? 'Edit cash count' : 'Count cash'} icon="🪙">
       <form onSubmit={submit}>
         <label className="field">
           <span>Cash counted</span>

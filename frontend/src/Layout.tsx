@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { NavLink, Outlet } from 'react-router'
+import { Link, NavLink, Outlet } from 'react-router'
 import { Check, Clock, CloudOff, House, RefreshCw, SlidersHorizontal, TriangleAlert, UserCheck, Users } from 'lucide-react'
 import { useSession } from './session'
 import { discard, retry, useSync, type Op } from './sync'
@@ -19,8 +19,8 @@ function Nav({ className }: { className: string }) {
     <nav className={className} aria-label="Main">
       {NAV.map(({ to, label, icon: Icon }) => (
         <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => 'navItem' + (isActive ? ' active' : '')}>
-          <Icon size={22} strokeWidth={1.7} />
-          {label}
+          <Icon size={22} strokeWidth={1.9} />
+          <span>{label}</span>
         </NavLink>
       ))}
     </nav>
@@ -31,12 +31,18 @@ function ShopPicker() {
   const { shops, shop, selectShop } = useSession()
   return (
     <label className="shopPick">
+      <img src="/icons/icon-192.png" alt="" />
       <span className="sr-only">Shop</span>
       <select className="select shopSelect" value={shop?.id ?? ''} onChange={(e) => selectShop(e.target.value)}>
         {shops.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
       </select>
     </label>
   )
+}
+
+function Avatar() {
+  const { user } = useSession()
+  return <Link to="/settings" className="avatar" aria-label="Account and settings">{(user?.name || '?').charAt(0).toUpperCase()}</Link>
 }
 
 function SyncStatus({ onReview }: { onReview: () => void }) {
@@ -61,7 +67,7 @@ function FailedSheet({ onClose }: { onClose: () => void }) {
   const { queue } = useSync()
   const failed = queue.filter((o) => o.error)
   return (
-    <Sheet open onClose={onClose} title="Changes not saved">
+    <Sheet open onClose={onClose} title="Changes not saved" icon="⚠️">
       <p className="hint" style={{ marginTop: 0, marginBottom: 14 }}>
         The server didn’t accept these changes. They are kept on this device until you retry or discard them.
       </p>
@@ -100,7 +106,9 @@ export default function Layout() {
       <main className="main">
         <div className="topbar">
           <ShopPicker />
+          <span className="grow" />
           <SyncStatus onReview={() => setReview(true)} />
+          <Avatar />
         </div>
         {shop && <Outlet />}
       </main>

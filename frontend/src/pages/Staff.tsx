@@ -32,19 +32,24 @@ export default function Staff() {
   const leaves = monthly.data?.leaves ?? []
   const counts = active.map((p) => [p.name, leaves.filter((l) => l.staffId === p.id).length] as const).filter(([, n]) => n)
 
-  const remove = async (l: Leave) => {
+  const run = async (fn: () => Promise<unknown>) => {
     setError('')
     try {
-      await api(`${base}/staff/${l.staffId}/leaves/${l.date}`, 'DELETE')
+      await fn()
       reload()
     } catch (e) {
       setError(errMsg(e))
     }
   }
+  const remove = (l: Leave) => run(() => api(`${base}/staff/${l.staffId}/leaves/${l.date}`, 'DELETE'))
+  // The switch is "available today": off records a leave for today, on removes it.
+  const setAvailable = (p: StaffMember, on: boolean) =>
+    run(() => api(`${base}/staff/${p.id}/leaves/${today}`, on ? 'DELETE' : 'PUT', on ? undefined : { note: '' }))
 
   return (
     <>
-      <PageHead eyebrow="Who’s in" title="Staff" sub="Everyone is available every day unless you record a leave." />
+      <PageHead title="Staff" sub="Everyone is available every day unless you record a leave." />
+      {error && <p className="formError">{error}</p>}
 
       <div className="sectionHead"><h2>Today</h2><span className="count">{active.length - offToday.size} in</span></div>
       {staff.loading && !staff.data ? <Skeleton rows={2} /> : staff.error && !staff.data ? (
@@ -57,9 +62,11 @@ export default function Staff() {
             const off = offToday.get(p.id)
             return (
               <div className="row" key={p.id}>
-                <span className={'iconTile ' + (off ? 'warm' : 'soft')}>{off ? <CalendarOff size={19} strokeWidth={1.7} /> : <UserCheck size={19} strokeWidth={1.7} />}</span>
+                <span className="iconTile" aria-hidden>{off ? '🌴' : '🧑'}</span>
                 <span className="rowCopy"><b>{p.name}</b><small>{off ? `On leave${off.note ? ` · ${off.note}` : ''}` : 'Available'}</small></span>
                 <button className="pill" onClick={() => setSheet(p)}>Add leave</button>
+                <input type="checkbox" role="switch" className="switch" checked={!off} disabled={!todays.data}
+                  aria-label={`${p.name} available today`} onChange={(e) => setAvailable(p, e.target.checked)} />
               </div>
             )
           })}
@@ -73,7 +80,6 @@ export default function Staff() {
         <b>{fmtDate(month, { month: 'long', year: 'numeric' })}</b>
         <button className="iconBtn" onClick={() => setMonth(addMonths(month, 1))} aria-label="Next month"><ChevronRight size={20} /></button>
       </div>
-      {error && <p className="formError">{error}</p>}
       {monthly.loading && !monthly.data ? <Skeleton /> : leaves.length === 0 ? (
         <Empty icon={CalendarOff} title="No leaves this month" text="Everyone was available. Tap Add leave next to a name to record a day off." />
       ) : (
@@ -81,7 +87,7 @@ export default function Staff() {
           <div className="list">
             {leaves.map((l) => (
               <div className="row" key={l.staffId + l.date}>
-                <span className="iconTile warm"><CalendarOff size={19} strokeWidth={1.7} /></span>
+                <span className="iconTile" aria-hidden>🌴</span>
                 <span className="rowCopy"><b>{name(l.staffId)}</b><small>{fmtDate(l.date)}{l.note ? ` · ${l.note}` : ''}</small></span>
                 <button className="pill" onClick={() => remove(l)}>Remove</button>
               </div>
@@ -112,7 +118,7 @@ function LeaveSheet({ shop, person, date: initial, onSaved, onClose }: { shop: S
     }
   }
   return (
-    <Sheet ref={sheet} open onClose={onClose} title={`${person.name} · leave`}>
+    <Sheet ref={sheet} open onClose={onClose} title={`${person.name} · leave`} icon="🌴">
       <form onSubmit={submit}>
         <label className="field">
           <span>Date</span>

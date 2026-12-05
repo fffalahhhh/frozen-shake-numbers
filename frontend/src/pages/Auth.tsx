@@ -8,7 +8,7 @@ function AuthCard({ eyebrow, title, sub, children }: { eyebrow: string; title: s
     <div className="authWrap">
       <div className="authCard">
         <img className="logo" src="/icons/icon-192.png" alt="Shaky" />
-        <div className="eyebrow">{eyebrow}</div>
+        <span className="brandChip">{eyebrow}</span>
         <h1>{title}</h1>
         <p className="sub">{sub}</p>
         {children}
@@ -78,13 +78,13 @@ export function Login() {
   })
 
   return (
-    <AuthCard eyebrow="Shaky" title="Welcome back" sub={confirm ? `Enter the 6-digit code sent to ${e164}.` : 'Sign in with your mobile number.'}>
-      {!confirm ? (
+    <AuthCard eyebrow="Shaky" title={confirm ? 'Check your SMS' : 'Welcome back'} sub={confirm ? `Enter the 6-digit code sent to ${e164}.` : 'Sign in with your mobile number.'}>
+      {!confirm ? (<>
         <form onSubmit={send.onSubmit}>
           <label className="field">
             <span>Mobile number</span>
             <div className="phoneInput">
-              <span>+91</span>
+              <span>🇮🇳 +91</span>
               <input type="tel" inputMode="numeric" autoComplete="tel-national" pattern="[6-9][0-9]{9}" maxLength={10} placeholder="98765 43210"
                 title="10-digit Indian mobile number" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))} required />
             </div>
@@ -92,18 +92,19 @@ export function Login() {
           {send.error && <p className="formError">{send.error}</p>}
           <button className="btn block big" disabled={send.busy}>{send.busy ? 'Sending code…' : 'Send code'}</button>
         </form>
-      ) : (
+        <p className="alt">We’ll text you a 6-digit code. Only numbers added by your admin can sign in.</p>
+      </>) : (<>
         <form onSubmit={verify.onSubmit}>
           <label className="field">
             <span>Code</span>
-            <input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} title="6-digit code"
+            <input className="codeInput" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} title="6-digit code"
               value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} required autoFocus />
           </label>
           {verify.error && <p className="formError">{verify.error}</p>}
           <button className="btn block big" disabled={verify.busy}>{verify.busy ? 'Checking…' : 'Verify and sign in'}</button>
-          <p className="alt"><button type="button" className="link" onClick={() => setConfirm(null)}>Change number or resend code</button></p>
         </form>
-      )}
+        <p className="alt"><button type="button" className="link" onClick={() => setConfirm(null)}>Change number or resend code</button></p>
+      </>)}
       <div id="recaptcha" />
     </AuthCard>
   )

@@ -2,10 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useImperativeHandle,
 import { CalendarDays, X, type LucideIcon } from 'lucide-react'
 import { fmtDate, type Method } from './lib'
 
-export function PageHead({ eyebrow, title, sub }: { eyebrow: string; title: string; sub: string }) {
+export function PageHead({ title, sub }: { title: string; sub: string }) {
   return (
     <header className="pageHead">
-      <div className="eyebrow">{eyebrow}</div>
       <h1>{title}</h1>
       <p>{sub}</p>
     </header>
@@ -40,8 +39,8 @@ const EXIT_MS = 220 // matches the .closing animation in styles.css
  * springs up, swipe the handle down to dismiss, animates out.
  * Call ref.dismiss() to close with the animation; onClose fires after it.
  */
-export function Sheet({ open, onClose, title, children, ref, variant }: {
-  open: boolean; onClose: () => void; title: string; children: ReactNode; ref?: Ref<SheetHandle>; variant?: 'actionSheet'
+export function Sheet({ open, onClose, title, icon, children, ref, variant }: {
+  open: boolean; onClose: () => void; title: string; icon?: string; children: ReactNode; ref?: Ref<SheetHandle>; variant?: 'actionSheet'
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const drag = useRef<{ y: number; t: number } | null>(null)
@@ -92,6 +91,7 @@ export function Sheet({ open, onClose, title, children, ref, variant }: {
           <div className="sheetDrag" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
             <span className="grabber" />
             <div className="sheetHead">
+              {icon && <span className="iconTile" aria-hidden>{icon}</span>}
               <h2>{title}</h2>
               <button type="button" className="closeBtn" onClick={dismiss} aria-label="Close"><X size={16} strokeWidth={2.5} /></button>
             </div>
@@ -103,11 +103,11 @@ export function Sheet({ open, onClose, title, children, ref, variant }: {
   )
 }
 
-type ConfirmOpts = { title: string; message: string; confirm?: string }
+type ConfirmOpts = { title: string; message: string; confirm?: string; icon?: string }
 const ConfirmCtx = createContext<(o: ConfirmOpts) => Promise<boolean>>(async () => false)
 export const useConfirm = () => useContext(ConfirmCtx)
 
-/** Destructive confirmations as an iOS action sheet. */
+/** Destructive confirmations as a floating card. */
 export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [req, setReq] = useState<(ConfirmOpts & { resolve: (ok: boolean) => void }) | null>(null)
   const sheet = useRef<SheetHandle>(null)
@@ -121,12 +121,12 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     <ConfirmCtx.Provider value={ask}>
       {children}
       <Sheet ref={sheet} open={!!req} onClose={closed} title={req?.title ?? ''} variant="actionSheet">
-        <div className="actionGroup">
-          <p className="actionMsg"><b>{req?.title}</b>{req?.message}</p>
-          <button className="actionBtn danger" onClick={() => answer(true)}>{req?.confirm ?? 'Delete'}</button>
-        </div>
-        <div className="actionGroup">
-          <button className="actionBtn cancel" onClick={() => answer(false)} autoFocus>Cancel</button>
+        <div className="confirmCard">
+          <span className="iconTile" aria-hidden>{req?.icon ?? '🗑️'}</span>
+          <h2>{req?.title}</h2>
+          <p>{req?.message}</p>
+          <button className="btn block big dangerSolid" onClick={() => answer(true)}>{req?.confirm ?? 'Delete'}</button>
+          <button className="btn block big secondary" onClick={() => answer(false)} autoFocus>Cancel</button>
         </div>
       </Sheet>
     </ConfirmCtx.Provider>

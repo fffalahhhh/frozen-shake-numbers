@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { Banknote, CalendarClock, CirclePlus, Coins, Forward, ReceiptText, TrendingUp, Wallet } from 'lucide-react'
+import { Banknote, Plus, ReceiptText } from 'lucide-react'
 import { api, ApiError, useFetch, type CashCount, type Category, type Expense, type Handover, type Partner, type Revenue, type Shop, type StaffMember, type Totals } from '../api'
 import { useSession } from '../session'
 import { applyOps, applyRevenueOps, overlayOps, useSync } from '../sync'
@@ -65,7 +65,7 @@ export default function Home() {
   // ponytail: name match in the note, so "Ali" is also paid by "Alisha"; link expenses to staff if that bites.
   const salaryPaid = (s: StaffMember) => monthItems.some((e) => salaryCats.has(e.categoryId) && e.note.toLowerCase().includes(s.name.toLowerCase()))
   const ignore = async (d: { name: string; ignorePath: string }) => {
-    if (!await confirm({ title: `Ignore ${d.name}?`, message: 'It won’t show on Home again until next month, on any device.', confirm: 'Ignore this month' })) return
+    if (!await confirm({ title: `Ignore ${d.name}?`, message: 'It won’t show on Home again until next month, on any device.', confirm: 'Ignore this month', icon: '🙈' })) return
     try {
       await api(d.ignorePath, 'PUT', { month: monthStart })
       cats.reload()
@@ -91,12 +91,6 @@ export default function Home() {
 
   return (
     <>
-      <header className="pageHead">
-        <div className="eyebrow">{shop.name}</div>
-        <h1>Cash book</h1>
-        <p>All-time cash in hand and your latest entries.</p>
-      </header>
-
       {offline && <div className="banner warn"><span className="grow">You’re offline and nothing is saved on this device yet. New entries will sync when you’re back online.</span></div>}
 
       <div className="todayGrid">
@@ -107,7 +101,7 @@ export default function Home() {
                 <span className="label">{inHandLabel[tab]}</span>
                 <small className="since">{since ? `All time · since ${fmtDate(since, { day: 'numeric', month: 'short', year: 'numeric' })}` : 'All time'}</small>
               </span>
-              <span className="wallet"><Wallet size={22} strokeWidth={1.7} /></span>
+              <span className="wallet" aria-hidden>👛</span>
             </div>
             <MethodSeg value={tab} onChange={setTab} all />
             <strong className={cash < 0 ? 'neg' : ''}>{inr(cash)}</strong>
@@ -118,11 +112,11 @@ export default function Home() {
             </div>
           </section>
 
+          <button className="btn block big addRevenue" onClick={() => setSheet({ type: 'revenue', date: today })}><Plus size={20} strokeWidth={2.4} /> Add revenue</button>
           <div className="actions">
-            <button className="action" onClick={() => setSheet({ type: 'revenue', date: today })}><i><TrendingUp size={21} strokeWidth={1.8} /></i>Add revenue</button>
-            <button className="action" onClick={() => setSheet({ type: 'expense' })}><i><CirclePlus size={21} strokeWidth={1.8} /></i>Add expense</button>
-            <button className="action" onClick={() => setSheet({ type: 'handover' })}><i><Forward size={21} strokeWidth={1.8} /></i>Hand over</button>
-            <button className="action" onClick={() => setSheet({ type: 'count' })}><i><Coins size={21} strokeWidth={1.8} /></i>Count cash</button>
+            <button className="action" onClick={() => setSheet({ type: 'expense' })}><i aria-hidden>💸</i>Expense</button>
+            <button className="action" onClick={() => setSheet({ type: 'handover' })}><i aria-hidden>🤝</i>Hand over</button>
+            <button className="action" onClick={() => setSheet({ type: 'count' })}><i aria-hidden>🪙</i>Count cash</button>
           </div>
 
           {dues.length > 0 && (
@@ -132,7 +126,7 @@ export default function Home() {
                 {dues.map((c) => (
                   <div className="row" role="button" tabIndex={0} key={c.key} onClick={() => setSheet({ type: 'expense', prefill: c.prefill })}
                     onKeyDown={(e) => e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setSheet({ type: 'expense', prefill: c.prefill }))}>
-                    <span className="iconTile warm"><CalendarClock size={19} strokeWidth={1.7} /></span>
+                    <span className="iconTile" aria-hidden>📅</span>
                     <span className="rowCopy">
                       <b>{c.name}{c.due < today && <span className="chip danger">Overdue</span>}</b>
                       <small>{c.due === today ? 'Due today' : `Due ${fmtDate(c.due, { weekday: 'short', day: 'numeric', month: 'short' })}`} · Tap to pay</small>
@@ -160,7 +154,7 @@ export default function Home() {
                   const [name, date] = dayLabel(r.date, today)
                   return (
                     <button className="row" key={r.date} onClick={() => setSheet({ type: 'revenue', date: r.date })}>
-                      <span className="iconTile"><Banknote size={20} strokeWidth={1.7} /></span>
+                      <span className="iconTile" aria-hidden>💵</span>
                       <span className="rowCopy"><b>{name}<Status item={r} /></b><small>{tab ? date : `Cash ${inr(part(r, 'cash'))} · Online ${inr(part(r, 'online'))}`}</small></span>
                       <span className="amount pos">{inr(part(r, tab))}</span>
                     </button>
@@ -179,7 +173,7 @@ export default function Home() {
               <div className="list">
                 {expenses.slice(0, RECENT_EXPENSES).map((e) => (
                   <button className="row" key={e.id} onClick={() => setSheet({ type: 'expense', item: e })}>
-                    <span className="iconTile soft"><ReceiptText size={19} strokeWidth={1.7} /></span>
+                    <span className="iconTile" aria-hidden>🧾</span>
                     <span className="rowCopy">
                       <b>{e.categoryName}<MethodTag item={e} /><Status item={e} /></b>
                       <small>{dayLabel(e.date, today)[0]}, {fmtDate(e.date, { day: 'numeric', month: 'short' })}{e.note ? ` · ${e.note}` : ''}</small>
@@ -196,7 +190,7 @@ export default function Home() {
               <div className="list">
                 {counts.map((c) => (
                   <button className="row" key={c.id} onClick={() => setSheet({ type: 'count', item: c })}>
-                    <span className="iconTile soft"><Coins size={19} strokeWidth={1.7} /></span>
+                    <span className="iconTile" aria-hidden>🪙</span>
                     <span className="rowCopy">
                       <b>{countTime(c.countedAt)}<Status item={c} /></b>
                       {(c.expected !== null || c.note) && (
